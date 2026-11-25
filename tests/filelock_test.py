@@ -22,3 +22,37 @@ def test_non_contention_errors_are_not_reported_as_busy():
     with pytest.raises(filelock.LockException) as excinfo:
         filelock.lock(10**6)  # not an open descriptor: EBADF
     assert not isinstance(excinfo.value, filelock.AlreadyLocked)
+
+
+def test_lock_released_after_the_wait_budget_is_not_taken(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.lock"
+    holder = filelock.Lock(path, timeout=0)
+    holder.acquire()
+    clock = [0.0]
+
+    def sleep(seconds):
+        clock[0] += seconds + 1.0  # overshoot the deadline while sleeping
+        holder.release()
+
+    monkeypatch.setattr(filelock.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(filelock.time, "sleep", sleep)
+    waiter = filelock.Lock(path, timeout=0.5, check_interval=0.1)
+    with pytest.raises(filelock.AlreadyLocked):
+        waiter.acquire()
+    assert waiter.handle is None
+    monkeypatch.undo()
+    with filelock.Lock(path, timeout=0):
+        pass
+
+
+def test_release_closes_handle_when_unlock_fails(tmp_path, monkeypatch):
+    lock = filelock.Lock(tmp_path / "synthetic.lock", timeout=0)
+    handle = lock.acquire()
+
+    def fail(fd):
+        raise OSError("synthetic unlock failure")
+
+    monkeypatch.setattr(filelock, "_unlock", fail)
+    lock.release()
+    assert handle.closed
+    assert lock.handle is None

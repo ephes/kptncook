@@ -12,6 +12,7 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from types import TracebackType
 from typing import IO, Protocol
 
@@ -64,11 +65,8 @@ def lock(file: _HasFileno | int) -> None:
 
 
 def unlock(file: _HasFileno | int) -> None:
-    fd = file if isinstance(file, int) else file.fileno()
-    try:
-        _unlock(fd)
-    except OSError as exc:
-        raise LockException() from exc
+    """Drop the lock; OS errors propagate unchanged."""
+    _unlock(file if isinstance(file, int) else file.fileno())
 
 
 class Lock:
@@ -105,6 +103,8 @@ class Lock:
                     if remaining <= 0:
                         raise
                     time.sleep(min(self.check_interval, remaining))
+                    if time.monotonic() >= deadline:
+                        raise  # never take a lock released after the budget
         except BaseException:
             handle.close()
             raise
@@ -112,12 +112,13 @@ class Lock:
         return handle
 
     def release(self) -> None:
-        """Unlock and always close the handle."""
+        """Close the handle, which drops the lock even if the explicit unlock
+        fails; callers' completed work and in-flight errors are never replaced."""
         handle, self.handle = self.handle, None
         if handle is not None:
-            try:
+            with suppress(OSError):
                 unlock(handle)
-            finally:
+            with suppress(OSError):
                 handle.close()
 
     def __enter__(self) -> IO[str]:
