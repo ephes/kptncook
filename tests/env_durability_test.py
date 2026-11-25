@@ -6,7 +6,7 @@ import stat
 import traceback
 from importlib import import_module
 
-import portalocker
+from kptncook import filelock
 import pytest
 from typer.testing import CliRunner
 
@@ -75,7 +75,7 @@ def test_directory_sync_failure_reports_published_and_keeps_private_bytes(
     if os.name != "nt":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert sorted(p.name for p in tmp_path.iterdir()) == ["..env.lock", ".env"]
-    with portalocker.Lock(tmp_path / "..env.lock", timeout=0):
+    with filelock.Lock(tmp_path / "..env.lock", timeout=0):
         pass
 
 

@@ -15,9 +15,9 @@ from time import monotonic
 from typing import Any, Literal
 
 import httpx
-import portalocker
 from pydantic import ValidationError
 
+from kptncook import filelock
 from kptncook.api import (
     UNREADABLE_RESPONSE_MESSAGE,
     ResponseShapeError,
@@ -437,22 +437,20 @@ def _mealie_sync_lock() -> Iterator[list[str]]:
             os.close(fd)
             raise
 
-    lock = portalocker.Lock(
+    lock = filelock.Lock(
         lock_path,
-        mode="a",
         timeout=SYNC_LOCK_TIMEOUT_SECONDS,
         check_interval=0.1,
-        flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
         opener=private_opener,
     )
     try:
         handle = lock.acquire()
-    except portalocker.exceptions.AlreadyLocked as exc:
+    except filelock.AlreadyLocked as exc:
         raise UserFacingError(
             "Mealie sync is busy: could not acquire the local Mealie sync lock "
             "within the wait budget. Try again after the current sync finishes."
         ) from exc
-    except portalocker.exceptions.LockException as exc:
+    except filelock.LockException as exc:
         # Not contention (e.g. no locking support): fail with the lock error.
         raise UserFacingError("Could not acquire the local Mealie sync lock") from exc
     except OSError as exc:
@@ -477,7 +475,7 @@ def _mealie_sync_lock() -> Iterator[list[str]]:
         try:
             lock.release()
         except Exception:
-            # An unlock error can prevent portalocker from closing the handle.
+            # Release closes the handle; close again in case the failure skipped it.
             with suppress(Exception):
                 handle.close()
             warning = (

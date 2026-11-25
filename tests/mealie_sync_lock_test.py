@@ -74,7 +74,7 @@ def test_interrupted_lock_wait_closes_client(monkeypatch):
         "get_mealie_client",
         lambda: SimpleNamespace(close=lambda: calls.append("close")),
     )
-    monkeypatch.setattr(workflows.portalocker.Lock, "acquire", interrupt)
+    monkeypatch.setattr(workflows.filelock.Lock, "acquire", interrupt)
     with pytest.raises(KeyboardInterrupt):
         workflows.sync_with_mealie_result()
     assert calls == ["close"]
@@ -214,10 +214,10 @@ def test_sync_lock_failure_prevents_inventory_and_closes_client(monkeypatch):
             pytest.fail("Inventory must not start without ownership")
 
     def fail(*args):
-        raise workflows.portalocker.exceptions.LockException("synthetic")
+        raise workflows.filelock.LockException("synthetic")
 
     monkeypatch.setattr(workflows, "get_mealie_client", Client)
-    monkeypatch.setattr(workflows.portalocker.Lock, "acquire", fail)
+    monkeypatch.setattr(workflows.filelock.Lock, "acquire", fail)
     with pytest.raises(workflows.UserFacingError, match="sync lock"):
         workflows.sync_with_mealie_result()
     assert calls == ["close"]
@@ -225,10 +225,10 @@ def test_sync_lock_failure_prevents_inventory_and_closes_client(monkeypatch):
 
 def test_sync_lock_non_contention_failure_is_not_reported_busy(monkeypatch, tmp_path):
     def fail(*args, **kwargs):
-        raise workflows.portalocker.exceptions.LockException("no locking support")
+        raise workflows.filelock.LockException("no locking support")
 
     monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
-    monkeypatch.setattr(workflows.portalocker.Lock, "acquire", fail)
+    monkeypatch.setattr(workflows.filelock.Lock, "acquire", fail)
     with pytest.raises(workflows.UserFacingError) as exc_info:
         with workflows._mealie_sync_lock():
             pytest.fail("Lock body must not run without ownership")

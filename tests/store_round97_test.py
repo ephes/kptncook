@@ -3,7 +3,7 @@
 import multiprocessing
 from datetime import date
 
-import portalocker
+from kptncook import filelock
 import pytest
 
 from kptncook import repositories
@@ -69,7 +69,7 @@ def test_writer_deadline_preserves_store_and_later_recovers(tmp_path):
     result = context.Queue()
     child = context.Process(target=wait_for_lock, args=(tmp_path, result))
     with repo.lock_path.open("a+") as owner:
-        portalocker.lock(owner, portalocker.LOCK_EX)
+        filelock.lock(owner)
         inode = repo.lock_path.stat().st_ino
         child.start()
         try:

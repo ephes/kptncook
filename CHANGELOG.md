@@ -5,6 +5,11 @@ Unreleased
 - Update the notebook Mistune lock to 3.3.4 for CVE-2026-97698 and
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
+### Refactoring
+- Replace the `portalocker` dependency with a small standard-library lock helper
+  (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows). Lock waits, busy
+  messages and lock-file names are unchanged.
+
 ### Fixes
 - Fix the first recipe save in a fresh `KPTNCOOK_HOME` on Windows when
   opening the drive root for directory sync reports “No such file or directory”

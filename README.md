@@ -793,8 +793,9 @@ identically to the stored records leaves the primary file and previous recovery
 backup intact. Save counts
 include all accepted input recipes, including those already saved.
 
-Repository mutations use the existing portable `portalocker` backend on supported
-POSIX and Windows systems. Every mutation must acquire the stable sibling
+Repository mutations use standard-library advisory locks: `fcntl.flock` on
+POSIX systems and a `msvcrt.locking` lock on the first byte of the lock file on
+Windows. Configuration, release and Mealie sync locks use the same helper. Every mutation must acquire the stable sibling
 `kptncook.json.lock` before rereading and replacing data; lock failures refuse the
 write with a repository error. Competing writers wait at most 30 seconds using
 a monotonic deadline, then report a busy repository without modifying data or

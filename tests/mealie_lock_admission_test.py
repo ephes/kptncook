@@ -61,7 +61,7 @@ def test_unsafe_lock_name_refused_promptly(tmp_path, monkeypatch, kind):
 
 def test_replaced_name_refuses_and_closes_open_descriptor(tmp_path, monkeypatch):
     monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
-    acquire = workflows.portalocker.Lock.acquire
+    acquire = workflows.filelock.Lock.acquire
     opened = []
 
     def replace_name(lock):
@@ -72,7 +72,7 @@ def test_replaced_name_refuses_and_closes_open_descriptor(tmp_path, monkeypatch)
         name.touch(mode=0o600)
         return handle
 
-    monkeypatch.setattr(workflows.portalocker.Lock, "acquire", replace_name)
+    monkeypatch.setattr(workflows.filelock.Lock, "acquire", replace_name)
     with pytest.raises(workflows.UserFacingError, match="sync lock"):
         with workflows._mealie_sync_lock():
             pytest.fail("A replaced lock name admitted sync")

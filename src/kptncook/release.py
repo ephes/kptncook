@@ -15,8 +15,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
 
-import portalocker
-
+from kptncook import filelock
 from kptncook.durability import fsync_directory
 
 if sys.version_info >= (3, 11):
@@ -585,13 +584,11 @@ def prepare_release(
 
     record_written = False
     try:
-        with portalocker.Lock(
+        with filelock.Lock(
             lock_path,
-            mode="a",
             timeout=RELEASE_LOCK_TIMEOUT_SECONDS,
             check_interval=0.1,
             opener=open_lock,
-            flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
         ) as handle:
             named, opened = lock_path.lstat(), os.fstat(handle.fileno())
             if (
@@ -704,7 +701,7 @@ def prepare_release(
                     "Prepared release files are", changelog_path, pyproject_path
                 )
                 _retire_intent(record)
-    except portalocker.exceptions.LockException as exc:
+    except filelock.LockException as exc:
         raise ReleaseError(
             "Release preparation is busy or the lock is unavailable."
         ) from exc

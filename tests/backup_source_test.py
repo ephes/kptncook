@@ -165,7 +165,7 @@ def test_direct_backup_serializes_publication_with_writers(tmp_path, monkeypatch
     backup_ready = Event()
     writer_progress = Event()
     replace = os.replace
-    lock = repositories.portalocker.lock
+    lock = repositories.filelock.lock
 
     def pause_first_backup(source, target):
         if target == repo.backup_path and not backup_ready.is_set():
@@ -176,7 +176,7 @@ def test_direct_backup_serializes_publication_with_writers(tmp_path, monkeypatch
     def observe_lock_contention(*args, **kwargs):
         try:
             return lock(*args, **kwargs)
-        except repositories.portalocker.exceptions.AlreadyLocked:
+        except repositories.filelock.AlreadyLocked:
             writer_progress.set()
             raise
 
@@ -190,7 +190,7 @@ def test_direct_backup_serializes_publication_with_writers(tmp_path, monkeypatch
             writer_progress.set()
 
     monkeypatch.setattr(repositories.os, "replace", pause_first_backup)
-    monkeypatch.setattr(repositories.portalocker, "lock", observe_lock_contention)
+    monkeypatch.setattr(repositories.filelock, "lock", observe_lock_contention)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         backup = pool.submit(direct.create_backup)

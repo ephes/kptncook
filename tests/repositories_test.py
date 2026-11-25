@@ -228,27 +228,23 @@ def test_add_recipe_uses_advisory_lock(tmpdir, monkeypatch):
     repo = RecipeRepository(tmpdir)
     recipe = RecipeInDb(date=date.today(), data={"_id": {"$oid": "1"}})
     calls: list[object] = []
-    original_lock = repositories_module.portalocker.lock
-    original_unlock = repositories_module.portalocker.unlock
+    original_lock = repositories_module.filelock.lock
+    original_unlock = repositories_module.filelock.unlock
 
-    def tracking_lock(handle, operation):
-        calls.append(operation)
-        return original_lock(handle, operation)
+    def tracking_lock(handle):
+        calls.append("lock")
+        return original_lock(handle)
 
     def tracking_unlock(handle):
         calls.append("unlock")
         return original_unlock(handle)
 
-    monkeypatch.setattr(repositories_module.portalocker, "lock", tracking_lock)
-    monkeypatch.setattr(repositories_module.portalocker, "unlock", tracking_unlock)
+    monkeypatch.setattr(repositories_module.filelock, "lock", tracking_lock)
+    monkeypatch.setattr(repositories_module.filelock, "unlock", tracking_unlock)
 
     repo.add(recipe)
 
-    assert calls == [
-        repositories_module.portalocker.LOCK_EX
-        | repositories_module.portalocker.LOCK_NB,
-        "unlock",
-    ]
+    assert calls == ["lock", "unlock"]
 
 
 def test_short_store_stage_write_preserves_primary_and_backup(tmp_path, monkeypatch):

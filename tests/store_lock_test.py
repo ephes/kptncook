@@ -5,7 +5,7 @@ import os
 from datetime import date
 from pathlib import Path
 
-import portalocker
+from kptncook import filelock
 import pytest
 
 from kptncook import repositories
@@ -14,13 +14,13 @@ from kptncook.repositories import RecipeInDb, RecipeRepository, RepositoryError
 
 def mutate(base_dir, result, waiting=None):
     if waiting is not None:
-        original = repositories.portalocker.lock
+        original = repositories.filelock.lock
 
         def tracked_lock(*args):
             waiting.set()
             return original(*args)
 
-        repositories.portalocker.lock = tracked_lock
+        repositories.filelock.lock = tracked_lock
     try:
         RecipeRepository(Path(base_dir)).add(
             RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "new"}})
@@ -75,13 +75,13 @@ def test_waiting_writer_refuses_replaced_lock_inode(tmp_path):
     process = context.Process(target=mutate, args=(str(tmp_path), result, waiting))
     try:
         with repo.lock_path.open("a+") as owner:
-            portalocker.lock(owner, portalocker.LOCK_EX)
+            filelock.lock(owner)
             process.start()
             assert waiting.wait(5)
             replacement = tmp_path / "replacement-lock"
             replacement.touch()
             os.replace(replacement, repo.lock_path)
-            portalocker.unlock(owner)
+            filelock.unlock(owner)
         finish(process, result)
         assert repo.path.read_bytes() == b"[]"
         assert repo.backup_path.read_bytes() == b"previous recovery"

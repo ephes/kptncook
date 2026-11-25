@@ -170,9 +170,9 @@ def test_upsert_env_value_failure_leaves_old_file_unchanged(tmp_path, monkeypatc
         raise AssertionError("expected the write failure to propagate")
 
     assert env_path.read_text() == original
-    import portalocker
+    from kptncook import filelock
 
-    with portalocker.Lock(tmp_path / "..env.lock", timeout=0):
+    with filelock.Lock(tmp_path / "..env.lock", timeout=0):
         pass  # failed publication released the OS lock
     assert sorted(p.name for p in tmp_path.iterdir()) == ["..env.lock", ".env"]
 
@@ -412,7 +412,7 @@ def test_setup_stores_literal_password_manager_command(tmp_path):
 
 @pytest.mark.parametrize("operation", ["scaffold", "upsert", "settings", "cli"])
 def test_lock_failure_keeps_existing_error_contract(tmp_path, monkeypatch, operation):
-    import portalocker
+    from kptncook import filelock
     import kptncook.config as config
     import kptncook.env as env_module
     from importlib import import_module
@@ -423,9 +423,9 @@ def test_lock_failure_keeps_existing_error_contract(tmp_path, monkeypatch, opera
 
     def fail_lock(*args):
         attempted.append(True)
-        raise portalocker.exceptions.LockException("synthetic locking unavailable")
+        raise filelock.LockException("synthetic locking unavailable")
 
-    monkeypatch.setattr(env_module.portalocker.Lock, "acquire", fail_lock)
+    monkeypatch.setattr(env_module.filelock.Lock, "acquire", fail_lock)
     if operation == "scaffold":
         assert scaffold_env_file(env_path) is False
     elif operation == "upsert":
