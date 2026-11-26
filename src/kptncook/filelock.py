@@ -65,8 +65,11 @@ def lock(file: _HasFileno | int) -> None:
 
 
 def unlock(file: _HasFileno | int) -> None:
-    """Drop the lock; OS errors propagate unchanged."""
-    _unlock(file if isinstance(file, int) else file.fileno())
+    """Drop the lock; an OS error is raised as ``LockException``."""
+    try:
+        _unlock(file if isinstance(file, int) else file.fileno())
+    except OSError as exc:
+        raise LockException() from exc
 
 
 class Lock:
@@ -94,10 +97,10 @@ class Lock:
         handle = open(self.path, "a", encoding="utf-8", opener=self.opener)
         try:
             deadline = time.monotonic() + self.timeout
+            retried = False
             while True:
                 try:
                     lock(handle)
-                    break
                 except AlreadyLocked:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
@@ -105,6 +108,12 @@ class Lock:
                     time.sleep(min(self.check_interval, remaining))
                     if time.monotonic() >= deadline:
                         raise  # never take a lock released after the budget
+                    retried = True
+                    continue
+                if retried and time.monotonic() > deadline:
+                    # Never keep a lock won after the budget; closing drops it.
+                    raise AlreadyLocked()
+                break
         except BaseException:
             handle.close()
             raise
@@ -116,10 +125,12 @@ class Lock:
         fails; callers' completed work and in-flight errors are never replaced."""
         handle, self.handle = self.handle, None
         if handle is not None:
-            with suppress(OSError):
-                unlock(handle)
-            with suppress(OSError):
-                handle.close()
+            try:
+                with suppress(LockException):
+                    unlock(handle)
+            finally:
+                with suppress(OSError):
+                    handle.close()
 
     def __enter__(self) -> IO[str]:
         return self.acquire()

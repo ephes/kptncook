@@ -56,3 +56,58 @@ def test_release_closes_handle_when_unlock_fails(tmp_path, monkeypatch):
     lock.release()
     assert handle.closed
     assert lock.handle is None
+
+
+def test_lock_won_after_the_deadline_is_dropped(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.lock"
+    holder = filelock.Lock(path, timeout=0)
+    holder.acquire()
+    clock = [0.0]
+    original = filelock.lock
+    calls = []
+
+    def sleep(seconds):
+        clock[0] += seconds
+        holder.release()
+
+    def late_lock(handle):
+        calls.append(handle)
+        if len(calls) == 2:
+            clock[0] += 1.0  # paused past the deadline before the retry
+        return original(handle)
+
+    monkeypatch.setattr(filelock.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(filelock.time, "sleep", sleep)
+    monkeypatch.setattr(filelock, "lock", late_lock)
+    waiter = filelock.Lock(path, timeout=0.5, check_interval=0.1)
+    with pytest.raises(filelock.AlreadyLocked):
+        waiter.acquire()
+    assert len(calls) == 2
+    assert calls[0].closed
+    assert waiter.handle is None
+    monkeypatch.undo()
+    with filelock.Lock(path, timeout=0):
+        pass
+
+
+def test_interrupted_unlock_still_closes_the_handle(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.lock"
+    lock = filelock.Lock(path, timeout=0)
+    handle = lock.acquire()
+
+    def interrupt(fd):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(filelock, "_unlock", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        lock.release()
+    assert handle.closed
+    monkeypatch.undo()
+    with filelock.Lock(path, timeout=0):
+        pass
+
+
+def test_unlock_errors_are_lock_exceptions():
+    with pytest.raises(filelock.LockException) as excinfo:
+        filelock.unlock(10**6)  # not an open descriptor: EBADF
+    assert isinstance(excinfo.value.__cause__, OSError)
