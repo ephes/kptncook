@@ -294,3 +294,30 @@ def test_delete_malformed_identifier_reports_controlled_error(tmp_path, monkeypa
     assert "Traceback" not in result.output
     assert repo.path.read_bytes() == original
     assert repo.backup_path.read_bytes() == b"recovery"
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "https://mobile.kptncook.com/recipe/pinterest/Pancake",
+        "https://share.kptncook.com/Pancake",
+    ],
+)
+def test_search_by_id_refuses_malformed_known_share_url(monkeypatch, route):
+    from kptncook.services import workflows
+
+    def unexpected(*args, **kwargs):
+        pytest.fail(
+            "Malformed share URL must be refused before network or store access"
+        )
+
+    monkeypatch.setattr(workflows.httpx, "stream", unexpected)
+    monkeypatch.setattr(workflows, "_repository_id_map", unexpected)
+    result = runner.invoke(
+        import_module("kptncook.cli").app,
+        ["search-by-id", f"{route}/bad-leaf?Ab12Cd34"],
+    )
+
+    assert result.exit_code == 1
+    assert "Malformed recipe share URL" in result.output
+    assert "Ab12Cd34" not in result.output

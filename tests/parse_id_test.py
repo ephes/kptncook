@@ -112,3 +112,16 @@ def test_share_url_uses_path_leaf():
 )
 def test_unrecognized_urls_keep_generic_precedence(url):
     assert parse_id(url) == ("uid", "Pancake")
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "https://mobile.kptncook.com/recipe/pinterest/Pancake",
+        "https://share.kptncook.com/Pancake",
+    ],
+)
+def test_malformed_known_share_route_has_no_fallback(route):
+    assert parse_id(f"{route}/bad-leaf?Ab12Cd34") is None
+    assert parse_id(f"{route}/aBc1234?Ab12Cd34") == ("uid", "aBc1234")
+    assert parse_id("Ab12Cd34") == ("uid", "Ab12Cd34")

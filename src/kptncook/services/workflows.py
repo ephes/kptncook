@@ -21,6 +21,8 @@ from kptncook.api import (
     UNREADABLE_RESPONSE_MESSAGE,
     ResponseShapeError,
     KptnCookClient,
+    MalformedRecipeShareError,
+    RecipeIdentifier,
     RecipeIdentifierError,
     _collect_recipe_identifiers,
     parse_id,
@@ -146,8 +148,15 @@ def load_recipe_from_repository_by_oid(oid: str) -> RepositoryRecipesResult:
         raise _wrap_repository_error(exc) from exc
 
 
+def _parse_cli_recipe_id(text: str) -> RecipeIdentifier | None:
+    try:
+        return parse_id(text, strict_share=True)
+    except MalformedRecipeShareError as exc:
+        raise UserFacingError(str(exc)) from exc
+
+
 def load_recipe_from_repository_by_id(id_: str) -> RepositoryRecipesResult:
-    parsed = parse_id(id_)
+    parsed = _parse_cli_recipe_id(id_)
     if parsed is None:
         raise UserFacingError("Could not parse id")
     id_type, id_value = parsed
@@ -794,9 +803,9 @@ def delete_repository_recipes(
 
 
 def search_recipe_by_id(id_: str) -> SearchResult:
+    parsed = _parse_cli_recipe_id(id_)
     expected = _repository_id_map()
-    resolved_id = id_
-    if resolved_id.startswith("https://share.kptncook.com/"):
+    if id_.startswith("https://share.kptncook.com/"):
         deadline = monotonic() + SHARE_RESOLUTION_SECONDS
         try:
             remaining = deadline - monotonic()
@@ -811,7 +820,7 @@ def search_recipe_by_id(id_: str) -> SearchResult:
             # Only Location is needed. Never buffer a redirect or error body,
             # and never follow a redirect to an arbitrary target.
             with httpx.stream(
-                "GET", resolved_id, timeout=timeout, follow_redirects=False
+                "GET", id_, timeout=timeout, follow_redirects=False
             ) as response:
                 if monotonic() >= deadline:
                     raise UserFacingError(
@@ -826,13 +835,12 @@ def search_recipe_by_id(id_: str) -> SearchResult:
                     raise UserFacingError(
                         "Share URL did not include a redirect location."
                     )
-                resolved_id = location
+                parsed = _parse_cli_recipe_id(location)
         except httpx.HTTPError as exc:
             raise UserFacingError(
                 f"{format_request_error(exc)} while resolving share URL"
             ) from exc
 
-    parsed = parse_id(resolved_id)
     if parsed is None:
         raise UserFacingError("Could not parse id")
 

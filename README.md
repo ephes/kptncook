@@ -131,7 +131,9 @@ Commands:
 Recipe IDs can be short share UIDs or 24 ASCII hexadecimal characters (case
 insensitive). Recognized KptnCook recipe share URLs use the UID or OID in the
 final path segment, with its original case. Query strings and fragments can
-accompany the link. In other pasted text, short UIDs take precedence over
+accompany the link. A malformed identifier on a recognized share route is
+reported as an invalid share URL by the CLI, without searching the other URL
+segments for an ID. In other pasted text, short UIDs take precedence over
 OIDs when both are present.
 Local single-recipe exports to Paprika, Tandoor and Markdown accept either the
 stored short UID or OID (including parsed recipe URLs). A missing selector

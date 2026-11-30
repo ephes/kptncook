@@ -563,7 +563,11 @@ _RECIPE_SHARE_PATHS = {
 }
 
 
-def _parse_recipe_share_url(text: str) -> RecipeIdentifier | None:
+class MalformedRecipeShareError(ValueError):
+    """A recognized share route has an invalid recipe identifier."""
+
+
+def _recipe_share_leaf(text: str) -> str | None:
     try:
         url = urlsplit(text)
     except ValueError:
@@ -572,22 +576,20 @@ def _parse_recipe_share_url(text: str) -> RecipeIdentifier | None:
     if url.scheme not in ("http", "https") or route is None:
         return None
     match = route.fullmatch(url.path)
-    if match is not None:
-        leaf = match[1]
+    return match[1] if match is not None else None
+
+
+def parse_id(text: str, *, strict_share: bool = False) -> RecipeIdentifier | None:
+    """Parse a recipe ID, optionally raising on malformed known share routes."""
+    leaf = _recipe_share_leaf(text)
+    if leaf is not None:
         if looks_like_uid(leaf):
             return "uid", leaf
         if looks_like_oid(leaf):
             return "oid", leaf
-    return None
-
-
-def parse_id(text: str) -> RecipeIdentifier | None:
-    """
-    Parse recipe id (uid or oid) from url/text.
-    """
-    share_id = _parse_recipe_share_url(text)
-    if share_id is not None:
-        return share_id
+        if strict_share:
+            raise MalformedRecipeShareError("Malformed recipe share URL.")
+        return None
     try:
         uid = next(part for part in re.split(r"[/?#]", text) if looks_like_uid(part))
         return "uid", uid
