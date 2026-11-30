@@ -84,6 +84,22 @@ def test_identical_batch_preserves_store_and_recovery_generation(
     assert tuple(path.stat().st_ino for path in paths) == identities
 
 
+@pytest.mark.parametrize(
+    ("stored", "incoming"), [(1, True), (0, False), (1, 1.0), ([1], [True])]
+)
+def test_json_distinct_batch_is_not_treated_as_identical(tmp_path, stored, incoming):
+    repo = RecipeRepository(tmp_path)
+    day = date(2026, 1, 1)
+    repo.add_list([RecipeInDb(date=day, data={"_id": {"$oid": "1"}, "v": stored})])
+    repo.add_list([RecipeInDb(date=day, data={"_id": {"$oid": "1"}, "v": incoming})])
+
+    saved = repo.list_by_id()["1"].data["v"]
+    assert saved == incoming
+    assert type(saved) is type(incoming)
+    if isinstance(incoming, list):
+        assert type(saved[0]) is type(incoming[0])
+
+
 def test_needs_to_be_synced(tmpdir):
     repo = RecipeRepository(tmpdir)
     today = date.today()
