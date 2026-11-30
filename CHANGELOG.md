@@ -6,6 +6,8 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Abort export publication if the source changes during the copy and preserve
+  a source replacement encountered during post-publication cleanup.
 - Preserve the previous recovery backup when a save batch matches the current
   recipe store. Save counts include recipes already present in the store.
 - Report confirmed Mealie creations, failed attempts and any unverified import

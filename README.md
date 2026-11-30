@@ -614,6 +614,9 @@ names.
 Archives, Markdown notes and their images are fully copied and flushed in sibling
 staging before atomic no-clobber publication. An incomplete copy stops before
 any final name is linked for that file, and existing files remain unchanged.
+The copy verifies the opened regular file's size and generation through EOF.
+After publication, source cleanup checks that the original path still names
+the copied generation, preserving a replacement or a modified source.
 
 ZIP archive creation checks every container write, including library exports
 without a batch budget. Paprika's budgeted export also checks writes of its

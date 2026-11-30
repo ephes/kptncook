@@ -7,6 +7,7 @@ from decimal import Decimal
 from html import escape
 import logging
 import os
+import stat
 import tempfile
 import re
 import zipfile
@@ -356,6 +357,21 @@ def bounded_export_filename(stem: str, extension: str, *, suffix: str = "") -> s
     return f"{display or 'r'}{suffix}{extension}"
 
 
+def _export_source_generation(info: os.stat_result) -> tuple[int, ...]:
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_mode,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
+
+
+def _open_export_source(path: str, flags: int) -> int:
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
+
 def move_to_free_target(
     source: str | Path,
     directory: str | Path,
@@ -398,14 +414,25 @@ def move_to_free_target(
     )
     # Copy first: the source may be on a different filesystem. Only the sibling
     # staging inode is linked, so publication itself is atomic and no-clobber.
-    staging_path: Path | None = None
-    try:
-        with open(source, "rb") as src:
+    source = Path(source)
+    with open(source, "rb", opener=_open_export_source) as src:
+        source_info = os.fstat(src.fileno())
+        if not stat.S_ISREG(source_info.st_mode) or not os.path.samestat(
+            source_info, source.lstat()
+        ):
+            raise UserFacingError("Export source must be a regular file.")
+        source_generation = _export_source_generation(source_info)
+        staging_path: Path | None = None
+        try:
             with tempfile.NamedTemporaryFile(
                 dir=directory, prefix=".kptncook-", suffix=".tmp", delete=False
             ) as staged:
                 staging_path = Path(staged.name)
-                while chunk := src.read(64 * 1024):
+                remaining = source_info.st_size
+                while chunk := src.read(min(64 * 1024, remaining + 1)):
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise UserFacingError("Export source changed during copy.")
                     if budget is not None:
                         budget.charge_output(len(chunk))
                     if staged.write(chunk) != len(chunk):
@@ -413,56 +440,67 @@ def move_to_free_target(
                 staged.flush()
                 os.fsync(staged.fileno())
                 staged_identity = os.fstat(staged.fileno())
-        for suffix in suffixes:
-            target = directory / bounded_export_filename(stem, extension, suffix=suffix)
-            try:
-                link = getattr(os, "link", None)
-                if link is None:
-                    raise NotImplementedError("os.link is unavailable")
-                link(staging_path, target)
-            except NotImplementedError as exc:
-                raise _hard_links_unsupported(directory, str(exc)) from exc
-            except OSError as exc:
-                # A filesystem can install the link and still report an error.
-                # Check the directory entry itself, without following symlinks.
+                if (
+                    remaining
+                    or _export_source_generation(os.fstat(src.fileno()))
+                    != source_generation
+                ):
+                    raise UserFacingError("Export source changed during copy.")
+            for suffix in suffixes:
+                target = directory / bounded_export_filename(
+                    stem, extension, suffix=suffix
+                )
                 try:
-                    linked = os.path.samestat(staged_identity, target.lstat())
-                except FileNotFoundError:
-                    linked = False
-                except OSError:
-                    raise ExportPublicationUncertain(
-                        target, publication_confirmed=False
-                    ) from exc
-                if not linked:
-                    if isinstance(exc, FileExistsError):
-                        continue
-                    if exc.errno in _LINK_UNSUPPORTED_ERRNOS:
-                        raise _hard_links_unsupported(
-                            directory, exc.strerror or str(exc)
+                    link = getattr(os, "link", None)
+                    if link is None:
+                        raise NotImplementedError("os.link is unavailable")
+                    link(staging_path, target)
+                except NotImplementedError as exc:
+                    raise _hard_links_unsupported(directory, str(exc)) from exc
+                except OSError as exc:
+                    # A filesystem can install the link and still report an error.
+                    # Check the directory entry itself, without following symlinks.
+                    try:
+                        linked = os.path.samestat(staged_identity, target.lstat())
+                    except FileNotFoundError:
+                        linked = False
+                    except OSError:
+                        raise ExportPublicationUncertain(
+                            target, publication_confirmed=False
                         ) from exc
-                    raise UserFacingError(
-                        f"Could not publish the export as {target}: {exc.strerror or exc}."
-                    ) from exc
-            try:
-                fsync_directory(directory)
-            except BaseException as exc:
-                raise ExportPublicationUncertain(target) from exc
-            # Publication succeeded. Cleanup errors must not make callers undo
-            # assets referenced by an already published Markdown note.
-            try:
-                Path(source).unlink()
-            except OSError:
-                with suppress(Exception):
-                    logger.warning("Export published; could not remove staging source")
-            return target
-    finally:
-        if staging_path is not None:
-            try:
-                staging_path.unlink(missing_ok=True)
-            except OSError:
-                # Preserve the publication result or original exception.
-                with suppress(Exception):
-                    logger.warning("Could not remove export staging file")
+                    if not linked:
+                        if isinstance(exc, FileExistsError):
+                            continue
+                        if exc.errno in _LINK_UNSUPPORTED_ERRNOS:
+                            raise _hard_links_unsupported(
+                                directory, exc.strerror or str(exc)
+                            ) from exc
+                        raise UserFacingError(
+                            f"Could not publish the export as {target}: {exc.strerror or exc}."
+                        ) from exc
+                try:
+                    fsync_directory(directory)
+                except BaseException as exc:
+                    raise ExportPublicationUncertain(target) from exc
+                # Publication succeeded. Cleanup errors must not make callers undo
+                # assets referenced by an already published Markdown note.
+                try:
+                    if _export_source_generation(source.lstat()) == source_generation:
+                        source.unlink()
+                except OSError:
+                    with suppress(Exception):
+                        logger.warning(
+                            "Export published; could not remove staging source"
+                        )
+                return target
+        finally:
+            if staging_path is not None:
+                try:
+                    staging_path.unlink(missing_ok=True)
+                except OSError:
+                    # Preserve the publication result or original exception.
+                    with suppress(Exception):
+                        logger.warning("Could not remove export staging file")
     raise UserFacingError(
         f"Export filename collision limit reached in {directory}. "
         "Move existing exports or choose a different export location before retrying."

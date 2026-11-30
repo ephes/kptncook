@@ -51,6 +51,47 @@ def test_archive_name_absent_during_copy(tmp_path, monkeypatch):
     assert list(out.iterdir()) == [target]
 
 
+def test_source_truncated_during_export_copy(tmp_path, monkeypatch):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"x" * (128 * 1024))
+    out = tmp_path / "out"
+    out.mkdir()
+    budget = ExportBudget()
+    charge = budget.charge_output
+
+    def truncate_after_first_read(size):
+        charge(size)
+        with source.open("r+b") as writer:
+            writer.truncate(0)
+
+    monkeypatch.setattr(budget, "charge_output", truncate_after_first_read)
+    with pytest.raises(UserFacingError, match="Export source changed during copy"):
+        move_to_free_target(source, out, "name", ".zip", budget=budget)
+
+    assert source.read_bytes() == b""
+    assert list(out.iterdir()) == []
+
+
+def test_export_preserves_replacement_source_after_link(tmp_path, monkeypatch):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"original export")
+    replacement = tmp_path / "next.bin"
+    replacement.write_bytes(b"next export")
+    out = tmp_path / "out"
+    out.mkdir()
+    link = os.link
+
+    def replace_source(src, dst, **kwargs):
+        link(src, dst, **kwargs)
+        replacement.replace(source)
+
+    monkeypatch.setattr(os, "link", replace_source)
+    target = move_to_free_target(source, out, "name", ".zip")
+
+    assert target.read_bytes() == b"original export"
+    assert source.read_bytes() == b"next export"
+
+
 @pytest.mark.parametrize("with_budget", [False, True])
 def test_short_sibling_copy_preserves_existing_note(tmp_path, monkeypatch, with_budget):
     source = tmp_path / "staged.md"
