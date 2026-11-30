@@ -631,13 +631,20 @@ references it. Directory entries
 for newly created Markdown export/assets directories are synced before use;
 each final export directory is synced after its file is linked. Unsupported
 directory-sync operations retain the portability fallback; real I/O errors are
-reported. The destination filesystem must support
+reported. Sibling staging, linking and cleanup use one open destination
+directory, and sync uses that same descriptor. This publication path requires
+directory-relative file operations. The destination filesystem must support
 hard links (FAT/exFAT and some network mounts do not); otherwise export stops
 with an error naming the directory and publishes no partial final file.
 If a link reports an error after installing the export's staging inode at the
 final name, the export verifies the link and proceeds with directory sync.
 When the final name cannot be inspected, the export reports that publication
 could not be confirmed and retains any assets the note may reference.
+If the destination path moves or refers to a replacement directory after
+linking, the export reports the movement and the linked filename in the
+original directory. The replacement directory is left alone. Batch receipts
+list the requested path under `uncertain_paths` so it can be checked before
+retrying.
 Failures before note publication remove attempt-owned assets when safe and sync
 the asset directory after removal. If either operation raises an I/O error,
 the export attempts to log uncertain asset cleanup and reports the original note

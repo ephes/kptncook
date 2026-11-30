@@ -5,6 +5,7 @@ import gc
 import gzip
 import json
 import os
+import stat
 import tempfile
 import weakref
 import zipfile
@@ -15,7 +16,12 @@ import pytest
 
 from kptncook import exporter_utils
 from kptncook.config import get_settings
-from kptncook.exporter_utils import BatchExportError, ExportBudget, move_to_free_target
+from kptncook.exporter_utils import (
+    BatchExportError,
+    ExportBudget,
+    ExportPublicationUncertain,
+    move_to_free_target,
+)
 from kptncook.http_errors import UserFacingError
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.models import Recipe
@@ -27,7 +33,7 @@ def test_archive_name_absent_during_copy(tmp_path, monkeypatch):
     source.write_bytes(b"complete synthetic archive")
     out = tmp_path / "out"
     out.mkdir()
-    open_stage = exporter_utils.tempfile.NamedTemporaryFile
+    open_stage = exporter_utils._open_export_stage
     observed = []
 
     def observe_stage(*args, **kwargs):
@@ -44,7 +50,7 @@ def test_archive_name_absent_during_copy(tmp_path, monkeypatch):
         stage.write = observe_write
         return stage
 
-    monkeypatch.setattr(exporter_utils.tempfile, "NamedTemporaryFile", observe_stage)
+    monkeypatch.setattr(exporter_utils, "_open_export_stage", observe_stage)
     target = move_to_free_target(source, out, "name", ".zip")
     assert observed
     assert target.read_bytes() == b"complete synthetic archive"
@@ -92,6 +98,56 @@ def test_export_preserves_replacement_source_after_link(tmp_path, monkeypatch):
     assert source.read_bytes() == b"next export"
 
 
+@pytest.mark.parametrize("lost_reply", [False, True])
+def test_export_syncs_original_directory_after_destination_moves(
+    tmp_path, monkeypatch, lost_reply
+):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"complete export")
+    out = tmp_path / "out"
+    out.mkdir()
+    moved = tmp_path / "moved"
+    target = out / "name.zip"
+    link, sync = os.link, os.fsync
+    synced = []
+
+    def move_after_link(src, dst, **kwargs):
+        link(src, dst, **kwargs)
+        out.rename(moved)
+        out.mkdir()
+        target.write_bytes(b"unrelated export")
+        if lost_reply:
+            raise OSError(errno.EIO, "synthetic lost link reply")
+
+    def record_sync(fd):
+        info = os.fstat(fd)
+        if stat.S_ISDIR(info.st_mode):
+            synced.append(info)
+        sync(fd)
+
+    monkeypatch.setattr(os, "link", move_after_link)
+    monkeypatch.setattr(os, "fsync", record_sync)
+
+    with pytest.raises(
+        ExportPublicationUncertain, match="Export destination moved"
+    ) as caught:
+        move_to_free_target(source, out, "name", ".zip")
+
+    assert caught.value.target == target
+    assert caught.value.destination_moved
+    assert not caught.value.publication_confirmed
+    batch = BatchExportError([], "synthetic-id", 0, caught.value)
+    assert batch.uncertain_paths == (target,)
+    assert batch.completed_paths == ()
+    assert "Export destination moved" in str(batch)
+    [directory] = synced
+    assert os.path.samestat(directory, moved.stat())
+    assert list(moved.iterdir()) == [moved / target.name]
+    assert (moved / target.name).read_bytes() == b"complete export"
+    assert target.read_bytes() == b"unrelated export"
+    assert source.read_bytes() == b"complete export"
+
+
 @pytest.mark.parametrize("with_budget", [False, True])
 def test_short_sibling_copy_preserves_existing_note(tmp_path, monkeypatch, with_budget):
     source = tmp_path / "staged.md"
@@ -101,7 +157,7 @@ def test_short_sibling_copy_preserves_existing_note(tmp_path, monkeypatch, with_
     out.mkdir()
     existing = out / "name.md"
     existing.write_bytes(b"previous note")
-    open_stage = exporter_utils.tempfile.NamedTemporaryFile
+    open_stage = exporter_utils._open_export_stage
 
     def short_stage(*args, **kwargs):
         stage = open_stage(*args, **kwargs)
@@ -109,7 +165,7 @@ def test_short_sibling_copy_preserves_existing_note(tmp_path, monkeypatch, with_
         stage.write = lambda data: write(data[:-1])
         return stage
 
-    monkeypatch.setattr(exporter_utils.tempfile, "NamedTemporaryFile", short_stage)
+    monkeypatch.setattr(exporter_utils, "_open_export_stage", short_stage)
     budget = ExportBudget() if with_budget else None
     with pytest.raises(UserFacingError, match="Incomplete export staging copy"):
         move_to_free_target(source, out, "name", ".md", "id1", budget=budget)
@@ -394,13 +450,13 @@ def test_failed_note_publication_removes_only_owned_asset(minimal, monkeypatch):
     original_link = os.link
     attempted = []
 
-    def fail_note(source, target):
+    def fail_note(source, target, **kwargs):
         if Path(target).suffix == ".md":
             attempted.append(True)
-            assert Path(source).read_text(encoding="utf-8").endswith("- ")
+            assert (out / source).read_text(encoding="utf-8").endswith("- ")
             assert len(list(assets.iterdir())) == 2
             raise OSError("synthetic publication failure")
-        return original_link(source, target)
+        return original_link(source, target, **kwargs)
 
     monkeypatch.setattr(os, "link", fail_note)
     monkeypatch.setattr(
@@ -435,7 +491,7 @@ def test_unsupported_hard_links_refuse_without_publishing(
         monkeypatch.delattr(os, "link")
     else:
 
-        def refuse_link(src, dst):
+        def refuse_link(src, dst, **kwargs):
             raise failure
 
         monkeypatch.setattr(os, "link", refuse_link)
@@ -468,7 +524,7 @@ def test_markdown_refuses_unsupported_hard_links_through_cli(minimal, monkeypatc
         ),
     )
 
-    def refuse_link(src, dst):
+    def refuse_link(src, dst, **kwargs):
         raise PermissionError(errno.EPERM, "Operation not permitted")
 
     monkeypatch.setattr(os, "link", refuse_link)
@@ -501,7 +557,7 @@ def test_other_link_failures_are_not_reported_as_missing_hard_links(
     out = tmp_path / "out"
     out.mkdir()
 
-    def fail_link(src, dst):
+    def fail_link(src, dst, **kwargs):
         raise failure
 
     monkeypatch.setattr(os, "link", fail_link)
@@ -524,27 +580,31 @@ def test_markdown_reconciles_ambiguous_hard_link(minimal, monkeypatch, outcome):
     image_bytes = b"\xff\xd8\xffsynthetic"
     out = get_settings().root / "export_md"
     note = out / "Minimal Recipe.md"
-    link, lstat, sync = os.link, Path.lstat, exporter_utils.fsync_directory
+    link, stat_entry, sync = os.link, os.stat, exporter_utils.fsync_directory
     synced = []
 
-    def lose_link_reply(source, target):
-        if target != note:
-            return link(source, target)
+    def lose_link_reply(source, target, **kwargs):
+        if target != note.name:
+            return link(source, target, **kwargs)
         if outcome == "competing":
-            target.write_bytes(b"unrelated note")
+            note.write_bytes(b"unrelated note")
         else:
-            link(source, target)
+            link(source, target, **kwargs)
         if outcome == "linked-exists":
             raise FileExistsError(errno.EEXIST, "synthetic retried link")
         raise OSError(errno.EIO, "synthetic link error")
 
-    def inspect(path):
-        if path == note and outcome == "unreadable":
+    def inspect(path, **kwargs):
+        if (
+            path == note.name
+            and kwargs.get("dir_fd") is not None
+            and outcome == "unreadable"
+        ):
             raise OSError(errno.EIO, "synthetic stat error")
-        return lstat(path)
+        return stat_entry(path, **kwargs)
 
     def record_sync(directory):
-        synced.append(directory)
+        synced.append(os.fstat(directory))
         sync(directory)
 
     monkeypatch.setattr(os, "link", lose_link_reply)
@@ -557,13 +617,15 @@ def test_markdown_reconciles_ambiguous_hard_link(minimal, monkeypatch, outcome):
     recipe = Recipe.model_validate(minimal)
 
     with monkeypatch.context() as patch:
-        patch.setattr(Path, "lstat", inspect)
+        patch.setattr(os, "stat", inspect)
         if outcome in {"competing", "unreadable"}:
             with pytest.raises(BatchExportError) as caught:
                 exporter.export([recipe])
         else:
             assert exporter.export([recipe]) == [note]
-            assert synced == [out / "assets", out]
+            assert len(synced) == 2
+            assert os.path.samestat(synced[0], (out / "assets").stat())
+            assert os.path.samestat(synced[1], out.stat())
 
     assets = list((out / "assets").iterdir())
     assert list(out.glob("*.md")) == [note]

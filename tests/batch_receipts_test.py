@@ -84,10 +84,10 @@ def test_tandoor_batch_receipts_and_cli(recipes, tmp_path, monkeypatch, uncertai
     monkeypatch.setattr(TandoorExporter, "get_cover_image_bytes", lambda *a, **kw: None)
     link = os.link
 
-    def publish(src, dst):
+    def publish(src, dst, **kwargs):
         if Path(dst).name == "Recipe_1.zip" and not uncertain:
             raise OSError("synthetic failure")
-        link(src, dst)
+        link(src, dst, **kwargs)
 
     def sync(directory):
         if uncertain and (tmp_path / "Recipe_1.zip").exists():
@@ -142,15 +142,15 @@ def test_markdown_batch_receipts(recipes, monkeypatch, failure):
     link = os.link
     asset_targets = []
 
-    def publish(src, dst):
+    def publish(src, dst, **kwargs):
         dst = Path(dst)
         second_asset = dst.suffix == ".jpg" and len(asset_targets) == 1
         second_note = dst.name == "Recipe 1.md"
         if (second_asset and failure == "asset") or (second_note and failure == "note"):
             raise OSError("synthetic publication failure")
-        link(src, dst)
+        link(src, dst, **kwargs)
         if dst.suffix == ".jpg":
-            asset_targets.append(dst)
+            asset_targets.append(out / "assets" / dst)
 
     def sync(directory):
         if failure == "asset-sync" and len(asset_targets) == 2:
@@ -257,31 +257,35 @@ def test_markdown_cleanup_logging_preserves_publication(
     )
     out = get_settings().root / "export_md"
     note = out / "Recipe 0.md"
-    unlink = Path.unlink
+    unlink = os.unlink
     link = os.link
     sync = exporter_utils.fsync_directory
 
-    def fail_staging_unlink(path, *args, **kwargs):
-        if (staging == "source" and path.name == "note.md") or (
+    def fail_staging_unlink(path, *, dir_fd=None):
+        name = Path(path).name
+        if (staging == "source" and name == "note.md" and dir_fd is None) or (
             staging == "sibling"
-            and path.parent == out
-            and path.name.startswith(".kptncook-")
-            and path.suffix == ".tmp"
+            and dir_fd is not None
+            and os.path.samestat(os.fstat(dir_fd), out.stat())
+            and name.startswith(".kptncook-")
+            and name.endswith(".tmp")
         ):
             raise OSError("synthetic staging unlink failure")
-        return unlink(path, *args, **kwargs)
+        return unlink(path, dir_fd=dir_fd)
 
-    def publish(src, dst):
-        if publication == "failed" and dst == note:
+    def publish(src, dst, **kwargs):
+        if publication == "failed" and dst == note.name:
             raise OSError("synthetic note publication failure")
-        link(src, dst)
+        link(src, dst, **kwargs)
 
     def sync_publication(directory):
-        if publication == "uncertain" and directory == out:
+        if publication == "uncertain" and os.path.samestat(
+            os.fstat(directory), out.stat()
+        ):
             raise OSError("synthetic directory sync failure")
         sync(directory)
 
-    monkeypatch.setattr(Path, "unlink", fail_staging_unlink)
+    monkeypatch.setattr(os, "unlink", fail_staging_unlink)
     monkeypatch.setattr(os, "link", publish)
     monkeypatch.setattr(exporter_utils, "fsync_directory", sync_publication)
     warning = mocker.patch.object(
@@ -326,7 +330,10 @@ def test_markdown_syncs_asset_removal_after_note_failure(
     note_error = OSError("synthetic note staging failure")
 
     def sync(directory):
-        if directory == assets:
+        if directory == assets or (
+            isinstance(directory, int)
+            and os.path.samestat(os.fstat(directory), assets.stat())
+        ):
             synced.append(list(assets.glob("*.jpg")))
             if fail_rollback_sync and len(synced) == 2:
                 raise OSError("synthetic asset rollback sync failure")

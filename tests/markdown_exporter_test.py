@@ -351,19 +351,17 @@ def test_export_preserves_previous_exports_and_manual_notes(exporter):
 
 
 def test_export_retries_when_another_writer_claims_name(exporter, monkeypatch):
-    from pathlib import Path
-
     import os
 
     original_link = os.link
     claimed = []
 
-    def racing_link(source, target):
-        path = Path(target)
+    def racing_link(source, target, **kwargs):
+        path = get_settings().root / "export_md" / target
         if path.suffix == ".md" and not claimed:
             claimed.append(path)
             path.write_text("Other writer", encoding="utf-8")
-        return original_link(source, target)
+        return original_link(source, target, **kwargs)
 
     monkeypatch.setattr(os, "link", racing_link)
     [written] = exporter.export([build_recipe()])

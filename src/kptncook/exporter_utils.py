@@ -8,7 +8,6 @@ from html import escape
 import logging
 import os
 import stat
-import tempfile
 import re
 import zipfile
 from pathlib import Path
@@ -18,7 +17,7 @@ from collections.abc import Iterable
 from unidecode import unidecode
 from pathvalidate import validate_filename, ValidationError as FilenameValidationError
 
-from kptncook.durability import fsync_directory
+from kptncook.durability import close_directory_descriptor, fsync_directory
 from kptncook.http_errors import UserFacingError
 from kptncook.models import (
     Image,
@@ -198,14 +197,25 @@ def _hard_links_unsupported(directory: Path, reason: str) -> UserFacingError:
 class ExportPublicationUncertain(UserFacingError):
     """Publication could not be confirmed or a visible file could not be synced."""
 
-    def __init__(self, target: Path, *, publication_confirmed: bool = True):
+    def __init__(
+        self,
+        target: Path,
+        *,
+        publication_confirmed: bool = True,
+        destination_moved: bool = False,
+    ):
         self.target = target
-        self.publication_confirmed = publication_confirmed
-        outcome = (
-            f"Export published as {target}; durability is uncertain."
-            if publication_confirmed
-            else f"Publication could not be confirmed for {target}."
-        )
+        self.destination_moved = destination_moved
+        self.publication_confirmed = publication_confirmed and not destination_moved
+        if destination_moved:
+            outcome = (
+                f"Export destination moved: {target.parent}. "
+                f"The export was linked as {target.name} in the original directory."
+            )
+        elif publication_confirmed:
+            outcome = f"Export published as {target}; durability is uncertain."
+        else:
+            outcome = f"Publication could not be confirmed for {target}."
         super().__init__(
             f"{outcome} Inspect the visible files before retrying; "
             "no published files were removed."
@@ -327,12 +337,15 @@ class BatchExportError(UserFacingError):
         ):
             lines.extend(f"{label}: {path}" for path in paths)
         if isinstance(cause, ExportPublicationUncertain):
-            label = (
-                "Export published; durability is uncertain"
-                if cause.publication_confirmed
-                else "Publication could not be confirmed"
-            )
-            lines.append(f"{label}: {cause.target}")
+            if cause.destination_moved:
+                lines.append(str(cause))
+            else:
+                label = (
+                    "Export published; durability is uncertain"
+                    if cause.publication_confirmed
+                    else "Publication could not be confirmed"
+                )
+                lines.append(f"{label}: {cause.target}")
         lines.append(f"Unpublished recipes: {self.unpublished_count}.")
         lines.append(
             f"Untouched recipes: {remaining_count}. Inspect receipts before retrying."
@@ -372,6 +385,34 @@ def _open_export_source(path: str, flags: int) -> int:
     return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
 
 
+def _open_export_stage(name: str, directory_fd: int) -> io.BufferedWriter:
+    return open(
+        name,
+        "xb",
+        opener=lambda path, flags: os.open(path, flags, 0o600, dir_fd=directory_fd),
+    )
+
+
+def _sync_export_directory(target: Path, directory_fd: int) -> None:
+    sync_error = None
+    try:
+        fsync_directory(directory_fd)
+    except BaseException as exc:
+        sync_error = exc
+    try:
+        same_directory = os.path.samestat(os.fstat(directory_fd), target.parent.stat())
+    except (FileNotFoundError, NotADirectoryError):
+        same_directory = False
+    except OSError as exc:
+        raise ExportPublicationUncertain(target, publication_confirmed=False) from (
+            sync_error or exc
+        )
+    if not same_directory:
+        raise ExportPublicationUncertain(target, destination_moved=True) from sync_error
+    if sync_error is not None:
+        raise ExportPublicationUncertain(target) from sync_error
+
+
 def move_to_free_target(
     source: str | Path,
     directory: str | Path,
@@ -394,6 +435,7 @@ def move_to_free_target(
     Display stems are shortened to fit 240 UTF-8 bytes including each suffix
     and extension; identity/counter suffixes remain intact. After a link error,
     the final name is compared with the staged inode before reporting failure.
+    Staging, publication and sync use the same open destination directory.
     """
     directory = Path(directory)
     base_suffix = f"-{disambiguator}" if disambiguator else ""
@@ -422,12 +464,16 @@ def move_to_free_target(
         ):
             raise UserFacingError("Export source must be a regular file.")
         source_generation = _export_source_generation(source_info)
-        staging_path: Path | None = None
+        if not os.supports_dir_fd:
+            raise UserFacingError(
+                "Export publication requires directory-relative file operations."
+            )
+        directory_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        staging_name = None
         try:
-            with tempfile.NamedTemporaryFile(
-                dir=directory, prefix=".kptncook-", suffix=".tmp", delete=False
-            ) as staged:
-                staging_path = Path(staged.name)
+            name = f".kptncook-{secrets.token_hex(16)}.tmp"
+            with _open_export_stage(name, directory_fd) as staged:
+                staging_name = name
                 remaining = source_info.st_size
                 while chunk := src.read(min(64 * 1024, remaining + 1)):
                     remaining -= len(chunk)
@@ -447,21 +493,33 @@ def move_to_free_target(
                 ):
                     raise UserFacingError("Export source changed during copy.")
             for suffix in suffixes:
-                target = directory / bounded_export_filename(
-                    stem, extension, suffix=suffix
-                )
+                filename = bounded_export_filename(stem, extension, suffix=suffix)
+                if Path(filename).name != filename or filename == "..":
+                    raise UserFacingError("Export filename must be a single name.")
+                target = directory / filename
                 try:
                     link = getattr(os, "link", None)
                     if link is None:
                         raise NotImplementedError("os.link is unavailable")
-                    link(staging_path, target)
+                    link(
+                        name,
+                        filename,
+                        src_dir_fd=directory_fd,
+                        dst_dir_fd=directory_fd,
+                        follow_symlinks=False,
+                    )
                 except NotImplementedError as exc:
                     raise _hard_links_unsupported(directory, str(exc)) from exc
                 except OSError as exc:
                     # A filesystem can install the link and still report an error.
                     # Check the directory entry itself, without following symlinks.
                     try:
-                        linked = os.path.samestat(staged_identity, target.lstat())
+                        linked = os.path.samestat(
+                            staged_identity,
+                            os.stat(
+                                filename, dir_fd=directory_fd, follow_symlinks=False
+                            ),
+                        )
                     except FileNotFoundError:
                         linked = False
                     except OSError:
@@ -478,10 +536,7 @@ def move_to_free_target(
                         raise UserFacingError(
                             f"Could not publish the export as {target}: {exc.strerror or exc}."
                         ) from exc
-                try:
-                    fsync_directory(directory)
-                except BaseException as exc:
-                    raise ExportPublicationUncertain(target) from exc
+                _sync_export_directory(target, directory_fd)
                 # Publication succeeded. Cleanup errors must not make callers undo
                 # assets referenced by an already published Markdown note.
                 try:
@@ -494,13 +549,17 @@ def move_to_free_target(
                         )
                 return target
         finally:
-            if staging_path is not None:
-                try:
-                    staging_path.unlink(missing_ok=True)
-                except OSError:
-                    # Preserve the publication result or original exception.
-                    with suppress(Exception):
-                        logger.warning("Could not remove export staging file")
+            try:
+                if staging_name is not None:
+                    os.unlink(staging_name, dir_fd=directory_fd)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                # Preserve the publication result or original exception.
+                with suppress(Exception):
+                    logger.warning("Could not remove export staging file")
+            finally:
+                close_directory_descriptor(directory_fd)
     raise UserFacingError(
         f"Export filename collision limit reached in {directory}. "
         "Move existing exports or choose a different export location before retrying."

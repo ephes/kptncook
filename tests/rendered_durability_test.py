@@ -96,11 +96,11 @@ def test_export_directory_sync_orders_assets_before_note(minimal, monkeypatch, f
     sync, link = os.fsync, os.link
     events = []
 
-    def record_link(src, dst):
+    def record_link(src, dst, **kwargs):
         kind = "note" if Path(dst).suffix == ".md" else "asset"
         if kind == "note":
             assert "asset-sync" in events, "Referring note linked before durable asset"
-        result = link(src, dst)
+        result = link(src, dst, **kwargs)
         events.append(kind + "-link")
         return result
 

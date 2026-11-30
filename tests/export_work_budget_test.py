@@ -22,11 +22,11 @@ def test_collision_work_is_bounded(tmp_path, monkeypatch, fallback):
     link = os.link
     attempts = []
 
-    def collisions(src, dst):
+    def collisions(src, dst, **kwargs):
         attempts.append(Path(dst))
         assert len(attempts) <= 20, "Publication exceeded its collision work budget"
         if fallback and re.search(r"-[0-9a-f]{16}\.zip$", str(dst)):
-            link(src, dst)
+            link(src, dst, **kwargs)
         else:
             raise FileExistsError
 
@@ -53,12 +53,12 @@ def test_random_fallback_retains_uncertain_publication(tmp_path, monkeypatch):
     link = os.link
     attempts = []
 
-    def collisions(src, dst):
+    def collisions(src, dst, **kwargs):
         attempts.append(Path(dst))
         assert len(attempts) <= 20
         if len(attempts) <= 16:
             raise FileExistsError
-        link(src, dst)
+        link(src, dst, **kwargs)
 
     def refuse_sync(directory):
         raise OSError("synthetic sync failure")
@@ -67,7 +67,7 @@ def test_random_fallback_retains_uncertain_publication(tmp_path, monkeypatch):
     monkeypatch.setattr(exporter_utils, "fsync_directory", refuse_sync)
     with pytest.raises(exporter_utils.ExportPublicationUncertain) as caught:
         move_to_free_target(source, tmp_path, "name", ".zip")
-    assert caught.value.target == attempts[-1]
+    assert caught.value.target == tmp_path / attempts[-1]
     assert caught.value.target.read_bytes() == b"complete"
     assert not list(tmp_path.glob(".kptncook-*"))
 

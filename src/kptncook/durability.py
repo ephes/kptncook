@@ -11,13 +11,17 @@ logger = logging.getLogger(__name__)
 _UNSUPPORTED = {errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}
 
 
-def fsync_directory(directory: Path, *, skip_unreadable: bool = False) -> None:
+def fsync_directory(directory: Path | int, *, skip_unreadable: bool = False) -> None:
     """Sync directory entries where supported; propagate genuine I/O failures.
 
+    An open descriptor is synced directly and remains owned by the caller.
     ``skip_unreadable`` tolerates permission errors when opening the directory.
     Use it only for pre-existing ancestors (for example a mode 0711 home
     directory) whose links this tool did not create; sync errors still raise.
     """
+    if isinstance(directory, int):
+        _sync_directory_descriptor(directory)
+        return
     try:
         fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     except OSError as exc:
@@ -27,14 +31,22 @@ def fsync_directory(directory: Path, *, skip_unreadable: bool = False) -> None:
             return
         raise
     try:
-        try:
-            os.fsync(fd)
-        except OSError as exc:
-            if exc.errno not in _UNSUPPORTED:
-                raise
+        _sync_directory_descriptor(fd)
     finally:
-        try:
-            os.close(fd)
-        except OSError:
-            with suppress(Exception):
-                logger.warning("Could not close directory sync descriptor.")
+        close_directory_descriptor(fd)
+
+
+def _sync_directory_descriptor(fd: int) -> None:
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        if exc.errno not in _UNSUPPORTED:
+            raise
+
+
+def close_directory_descriptor(fd: int) -> None:
+    try:
+        os.close(fd)
+    except OSError:
+        with suppress(Exception):
+            logger.warning("Could not close directory sync descriptor.")
