@@ -6,6 +6,8 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Skip malformed recipe summary ID values and use valid sibling aliases when
+  building recipe search payloads.
 - Reject malformed identifiers on recognized recipe share routes and report
   the invalid link in the CLI.
 - Use the final path identifier in recognized KptnCook recipe share URLs,

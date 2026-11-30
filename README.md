@@ -884,7 +884,11 @@ Outer spaces are trimmed, as in the CLI's other list input normalization.
 
 Recipe identifiers retain the supported `identifier`, `uid`, `_id`/`$oid`,
 `id`, `recipeId`/`recipe_id` and recipe/summary wrapper shapes, up to 16 dictionary
-levels. Cycles or deeper wrappers stop resolution with a payload-free error.
+levels. Explicit `identifier` and `uid` values and typed ID pairs continue to
+accept nonblank opaque strings. Values without a usable string or supported
+wrapper are skipped so later aliases can resolve. If no usable ID remains,
+no recipe search is sent. Cycles or deeper wrappers stop resolution with a
+payload-free error.
 Favorites backup rejects the whole identifier batch before recipe search or
 storage, including when another favorite is valid; no partial backup is saved.
 Use `--no-quick-search` if you only want discovery list ids, and add `--save`

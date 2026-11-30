@@ -20,7 +20,8 @@ from .services.discovery import (
 
 RECIPE_RESOLUTION_TIMEOUT = httpx.Timeout(120.0, connect=10.0)
 
-RecipeIdentifier = tuple[Literal["oid", "uid"], str]
+RecipeIdentifierKind = Literal["oid", "uid"]
+RecipeIdentifier = tuple[RecipeIdentifierKind, str]
 MAX_IDENTIFIER_WRAPPER_DEPTH = 16
 
 
@@ -47,8 +48,8 @@ def _coerce_recipe_identifier(
 ) -> RecipeIdentifier | None:
     if isinstance(value, tuple) and len(value) == 2:
         id_type, id_value = value
-        if id_type in ("oid", "uid") and id_value is not None:
-            return id_type, str(id_value)
+        if id_type in ("oid", "uid") and isinstance(id_value, str) and id_value.strip():
+            return id_type, id_value
     if isinstance(value, dict):
         if _depth >= MAX_IDENTIFIER_WRAPPER_DEPTH or id(value) in _ancestors:
             raise RecipeIdentifierError(
@@ -61,20 +62,23 @@ def _coerce_recipe_identifier(
                 child, _depth=_depth + 1, _ancestors=ancestors
             )
 
-        identifier = value.get("identifier")
-        if identifier is not None:
-            nested = nested_identifier(identifier)
-            if nested is not None:
-                return nested if nested[0] == "oid" else ("oid", nested[1])
-            if not isinstance(identifier, dict):
-                return "oid", str(identifier)
-        uid = value.get("uid")
-        if uid is not None:
-            nested = nested_identifier(uid)
-            if nested is not None:
-                return nested if nested[0] == "uid" else ("uid", nested[1])
-            if not isinstance(uid, dict):
-                return "uid", str(uid)
+        explicit_aliases: tuple[tuple[str, RecipeIdentifierKind], ...] = (
+            ("identifier", "oid"),
+            ("uid", "uid"),
+        )
+        for field, kind in explicit_aliases:
+            explicit = value.get(field)
+            if isinstance(explicit, str):
+                try:
+                    parsed = parse_id(explicit, strict_share=True)
+                except MalformedRecipeShareError:
+                    continue
+                if explicit.strip():
+                    return kind, parsed[1] if parsed is not None else explicit
+            else:
+                nested = nested_identifier(explicit)
+                if nested is not None:
+                    return kind, nested[1]
         for key in ("_id", "id", "recipeId", "recipe_id"):
             if key in value:
                 nested = nested_identifier(value.get(key))
@@ -91,13 +95,7 @@ def _coerce_recipe_identifier(
                 if nested is not None:
                     return nested
     if isinstance(value, str):
-        parsed = parse_id(value)
-        if parsed is not None:
-            return parsed
-        if looks_like_uid(value):
-            return "uid", value
-        if looks_like_oid(value):
-            return "oid", value
+        return parse_id(value)
     return None
 
 
