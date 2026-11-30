@@ -186,5 +186,5 @@ def test_browsing_save_captures_before_fetch(
     result = CliRunner().invoke(cli.app, [command, *args, "--save"])
     assert result.exit_code == 1
     assert "conflict" in result.output
-    assert "Added" not in result.output
+    assert "Saved" not in result.output
     assert repo.list() == [entry("same", "newer")]

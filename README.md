@@ -768,6 +768,9 @@ unrelated IDs are retained and do not conflict; network requests never hold the
 writer lock. No remote response revision ordering is assumed. Direct library
 `add`/`add_list` calls remain explicit replacements; pass `expected=` to
 `add_list` or `save_recipe_entries` to bind a fetch to `list_by_id()` results.
+After the conflict check, a batch whose complete records already match the
+store leaves the primary file and previous recovery backup intact. Save counts
+include all accepted input recipes, including those already saved.
 
 Repository mutations use the existing portable `portalocker` backend on supported
 POSIX and Windows systems. Every mutation must acquire the stable sibling

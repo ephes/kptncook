@@ -202,7 +202,7 @@ def list_kptncook_dailies(
         return
     if save:
         _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Added {len(recipes)} recipes to local repository")
+        rprint(f"Saved {len(recipes)} recipes to local repository")
         return
     for recipe in recipes:
         pprint(recipe)
@@ -260,7 +260,7 @@ def backup_kptncook_favorites():
     """
     result = _run_or_exit(backup_kptncook_favorites_workflow)
     rprint(f"Found {result.favorite_count} favorites")
-    rprint(f"Added {result.saved_count} recipes to local repository")
+    rprint(f"Saved {result.saved_count} recipes to local repository")
     if result.cleanup_warning:
         rprint(f"[yellow]{escape(result.cleanup_warning)}[/yellow]")
         raise typer.Exit(code=1)
@@ -381,7 +381,7 @@ def list_discovery_list(
 
     if save:
         _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Added {len(recipes)} recipes to local repository")
+        rprint(f"Saved {len(recipes)} recipes to local repository")
         return
 
     for recipe in recipes:
@@ -443,7 +443,7 @@ def list_recipes_with_ingredients(
 
     if save:
         _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Added {len(recipes)} recipes to local repository")
+        rprint(f"Saved {len(recipes)} recipes to local repository")
         return
 
     for recipe in recipes:
@@ -477,7 +477,7 @@ def list_onboarding_recipes(
 
     if save:
         _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Added {len(recipes)} recipes to local repository")
+        rprint(f"Saved {len(recipes)} recipes to local repository")
         return
 
     for recipe in recipes:
@@ -552,7 +552,7 @@ def search_kptncook_recipe_by_id(id_: str):
     """
     result = _run_or_exit(search_recipe_by_id_workflow, id_)
     rprint(result.id_type, result.id_value)
-    rprint(f"Added recipe {result.id_type} {result.id_value} to local repository")
+    rprint(f"Saved recipe {result.id_type} {result.id_value} to local repository")
     if result.cleanup_warning:
         rprint(f"[yellow]{escape(result.cleanup_warning)}[/yellow]")
         raise typer.Exit(code=1)

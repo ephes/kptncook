@@ -512,6 +512,8 @@ class RecipeRepository:
                     "Repository refresh conflict: a fetched recipe changed locally. "
                     "Fetch again before retrying; no recipes were saved."
                 )
+            if all(locked.get(oid) == recipe for oid, recipe in incoming.items()):
+                return
             locked.update(incoming)
             self._write_models(locked, snapshot=snapshot, lock_info=lock_info)
 

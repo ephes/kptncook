@@ -53,6 +53,37 @@ def test_add_recipe_list_to_repository(tmpdir):
     assert len(repo.list()) == 2
 
 
+@pytest.mark.parametrize("with_expected", [False, True])
+def test_identical_batch_preserves_store_and_recovery_generation(
+    tmp_path, with_expected
+):
+    repo = RecipeRepository(tmp_path)
+    previous = RecipeInDb(
+        date=date(2026, 1, 1), data={"_id": {"$oid": "1"}, "title": "Previous"}
+    )
+    current = RecipeInDb(
+        date=previous.date, data={"_id": {"$oid": "1"}, "title": "Current"}
+    )
+    repo.add_list([previous])
+    stale = repo.list_by_id()
+    previous_bytes = repo.path.read_bytes()
+    repo.add_list([current])
+
+    paths = (repo.path, repo.backup_path)
+    contents = tuple(path.read_bytes() for path in paths)
+    identities = tuple(path.stat().st_ino for path in paths)
+    assert contents[1] == previous_bytes != contents[0]
+
+    if with_expected:
+        with pytest.raises(RepositoryError, match="refresh conflict"):
+            repo.add_list([current], expected=stale)
+    expected = repo.list_by_id() if with_expected else None
+    repo.add_list([current], expected=expected)
+
+    assert tuple(path.read_bytes() for path in paths) == contents
+    assert tuple(path.stat().st_ino for path in paths) == identities
+
+
 def test_needs_to_be_synced(tmpdir):
     repo = RecipeRepository(tmpdir)
     today = date.today()

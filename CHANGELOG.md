@@ -6,6 +6,8 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Preserve the previous recovery backup when a save batch matches the current
+  recipe store. Save counts include recipes already present in the store.
 - Report confirmed Mealie creations, failed attempts and any unverified import
   when Ctrl-C interrupts a sync, preserving the interrupt.
 - Reject unpaired Unicode surrogates in recipe keys and values before

@@ -269,7 +269,7 @@ def test_discovery_list_save_command_smoke_uses_service_result(monkeypatch, mini
 
     assert result.exit_code == 0
     assert captured["recipes"] == [recipe]
-    assert "Added 1 recipes to local repository" in result.output
+    assert "Saved 1 recipes to local repository" in result.output
 
 
 def test_delete_malformed_identifier_reports_controlled_error(tmp_path, monkeypatch):

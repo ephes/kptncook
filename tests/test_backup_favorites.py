@@ -37,11 +37,11 @@ def test_backup_favorites_preserves_outcome_when_close_fails(
     if fetch_fails:
         save.assert_not_called()
         assert "Request failed: timeout" in result.output
-        assert "Added" not in result.output
+        assert "Saved" not in result.output
     else:
         save.assert_called_once_with([recipe], expected={})
         assert "Found 1 favorites" in result.output
-        assert "Added 1 recipes to local repository" in result.output
+        assert "Saved 1 recipes to local repository" in result.output
         assert "KptnCook client cleanup failed." in result.output
     assert "KptnCook client cleanup failed." in caplog.text
     assert "private-" not in result.output + caplog.text
@@ -216,6 +216,6 @@ def test_search_by_id_preserves_outcome_when_close_fails(
         assert result.output.strip() == "HTTP 503 while fetching recipe"
         assert repository.list() == []
     else:
-        assert "Added recipe oid 0123456789abcdef01234567" in result.output
+        assert "Saved recipe oid 0123456789abcdef01234567" in result.output
         assert result.output.strip().endswith("KptnCook client cleanup failed.")
         assert repository.list() == [recipe]

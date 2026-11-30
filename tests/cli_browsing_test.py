@@ -256,16 +256,16 @@ def test_selection_normalizes_and_saves_only_when_requested(
     if empty:
         assert empty_message in result.output
         save_workflow.assert_not_called()
-        assert "Added" not in result.output
+        assert "Saved" not in result.output
     elif save:
         save_workflow.assert_called_once_with(recipes, expected={})
-        assert "Added 2 recipes to local repository" in result.output
+        assert "Saved 2 recipes to local repository" in result.output
         assert "Synthetic soup" not in result.output
     else:
         save_workflow.assert_not_called()
         for title in ("Synthetic soup", "Synthetic salad"):
             assert title in result.output
-        assert "Added" not in result.output
+        assert "Saved" not in result.output
 
 
 @pytest.mark.parametrize("blank", [False, True], ids=["missing-option", "blank-values"])
@@ -298,7 +298,7 @@ def test_selection_workflow_errors(mocker, selection, synthetic_recipes, fail_sa
 
     assert result.exit_code == 1
     assert "Synthetic selection failure" in result.output
-    assert "Added" not in result.output
+    assert "Saved" not in result.output
     workflow.assert_called_once_with(["first"])
     if fail_save:
         save_workflow.assert_called_once_with(synthetic_recipes, expected={})
