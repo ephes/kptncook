@@ -816,8 +816,12 @@ backup leaves the primary unchanged
 and reports uncertain backup durability. Failure syncing an already replaced
 primary reports that the new primary is published with uncertain durability;
 it is never rolled back or deleted. Inspect/reload the visible primary and
-backup before retrying; do not blindly restore the backup. Temporary files are
-cleaned up on failure; a later main-write failure retains the completed backup.
+backup before retrying; do not blindly restore the backup. Before renaming a
+staging file, the writer verifies that its name still points to the file it
+opened and synced. It also checks the primary stage before publishing the backup.
+On failure, cleanup removes the writer's own staging files and preserves any
+replacement at a staging name. A later primary-write failure retains the
+completed backup.
 
 ## Delete recipes
 

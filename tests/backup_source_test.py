@@ -2,6 +2,7 @@
 
 import multiprocessing
 import os
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -280,3 +281,46 @@ def test_short_backup_stage_write_preserves_both_generations(
         assert repo.list_by_id()["third"] == third
     else:
         assert repo.path.read_bytes() == primary_bytes
+
+
+@pytest.mark.parametrize("operation", ["primary", "mutation_backup", "direct_backup"])
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_replaced_stage_preserves_generations_and_replacement(
+    tmp_path, monkeypatch, operation, close_fails
+):
+    from kptncook import repositories
+
+    repo = RecipeRepository(tmp_path)
+    repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "first"}}))
+    repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "second"}}))
+    primary_bytes = repo.path.read_bytes()
+    backup_bytes = repo.backup_path.read_bytes()
+
+    destination = repo.path if operation == "primary" else repo.backup_path
+    replacement_bytes = b'[{"synthetic": "replacement"}]'
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(replacement_bytes)
+    temporary = repositories.tempfile.NamedTemporaryFile
+
+    @contextmanager
+    def replace_on_close(*args, **kwargs):
+        with temporary(*args, **kwargs) as stage:
+            yield stage
+        if kwargs.get("prefix") == f".{destination.name}.":
+            replacement.replace(stage.name)
+            if close_fails:
+                raise OSError("synthetic close failure")
+
+    monkeypatch.setattr(repositories.tempfile, "NamedTemporaryFile", replace_on_close)
+    match = "synthetic close failure" if close_fails else "staging file changed"
+    with pytest.raises(RepositoryError, match=match):
+        if operation == "direct_backup":
+            repo.create_backup()
+        else:
+            repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "third"}}))
+
+    assert repo.path.read_bytes() == primary_bytes
+    assert repo.backup_path.read_bytes() == backup_bytes
+    (remaining_stage,) = tmp_path.glob(".*.tmp")
+    assert remaining_stage.name.startswith(f".{destination.name}.")
+    assert remaining_stage.read_bytes() == replacement_bytes

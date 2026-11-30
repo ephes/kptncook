@@ -93,6 +93,24 @@ def _content_generation(info: os.stat_result) -> tuple[int, ...]:
     )
 
 
+def _stage_is_owned(path: Path, opened: os.stat_result) -> bool:
+    try:
+        return os.path.samestat(opened, path.lstat())
+    except FileNotFoundError:
+        return False
+
+
+def _check_stage(path: Path, opened: os.stat_result) -> None:
+    if not _stage_is_owned(path, opened):
+        raise OSError("Repository staging file changed; reload and retry")
+
+
+def _retire_stage(path: Path, opened: os.stat_result) -> None:
+    with suppress(OSError):
+        if _stage_is_owned(path, opened):
+            path.unlink()
+
+
 class RecipeRepository:
     name: str = "kptncook.json"
 
@@ -128,6 +146,7 @@ class RecipeRepository:
         if snapshot is None:
             return
         temp_path: Path | None = None
+        stage_info: os.stat_result | None = None
         published = False
         try:
             with tempfile.NamedTemporaryFile(
@@ -138,12 +157,14 @@ class RecipeRepository:
                 delete=False,
             ) as target:
                 temp_path = Path(target.name)
+                stage_info = os.fstat(target.fileno())
                 if target.write(snapshot.raw) != len(snapshot.raw):
                     raise OSError("Incomplete repository backup staging write")
                 target.flush()
                 os.fsync(target.fileno())
             self._check_snapshot(snapshot)
             self._check_lock_identity(lock_info)
+            _check_stage(temp_path, stage_info)
             os.replace(temp_path, self.backup_path)
             published = True
             self._fsync_directory()
@@ -157,11 +178,8 @@ class RecipeRepository:
                 f"Could not write repository backup {self.backup_path}: {exc}"
             ) from exc
         finally:
-            if temp_path is not None:
-                try:
-                    temp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            if not published and temp_path is not None and stage_info is not None:
+                _retire_stage(temp_path, stage_info)
 
     def _build_by_id(
         self, recipes: list[RecipeInDb] | RecipeListInDb, *, source: str = "Repository"
@@ -291,6 +309,7 @@ class RecipeRepository:
                 "the repository and recovery backup are unchanged."
             )
         temp_path: Path | None = None
+        stage_info: os.stat_result | None = None
         published = False
         try:
             with tempfile.NamedTemporaryFile(
@@ -301,6 +320,7 @@ class RecipeRepository:
                 delete=False,
             ) as f:
                 temp_path = Path(f.name)
+                stage_info = os.fstat(f.fileno())
                 if f.write(payload) != len(payload):
                     raise OSError("Incomplete repository staging write")
                 f.flush()
@@ -314,9 +334,12 @@ class RecipeRepository:
                 for ancestor in self.path.parent.resolve(strict=True).parents:
                     fsync_directory(ancestor, skip_unreadable=True)
             else:
+                # Refuse a lost primary stage before changing the backup.
+                _check_stage(temp_path, stage_info)
                 self._create_backup_locked(snapshot=snapshot, lock_info=lock_info)
             self._check_snapshot(snapshot)
             self._check_lock_identity(lock_info)
+            _check_stage(temp_path, stage_info)
             os.replace(temp_path, self.path)
             published = True
             self._fsync_directory()
@@ -331,11 +354,8 @@ class RecipeRepository:
                 f"Could not write repository file {self.path}: {exc}"
             ) from exc
         finally:
-            if temp_path is not None:
-                try:
-                    temp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            if not published and temp_path is not None and stage_info is not None:
+                _retire_stage(temp_path, stage_info)
 
     def _check_snapshot(self, snapshot: _StoreSnapshot | None) -> None:
         try:
