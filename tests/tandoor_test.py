@@ -4,6 +4,7 @@ import zipfile
 
 import httpx
 
+from kptncook.config import get_settings
 from kptncook.models import Recipe
 from kptncook.tandoor import TandoorExporter
 
@@ -347,3 +348,49 @@ def test_step_ingredient_amounts_scale_to_recipe_servings(minimal):
     [step] = exporter.get_recipe_payload(recipe)["steps"]
 
     assert step["ingredients"][0]["amount"] == 120
+
+
+def test_batch_omits_unnamed_main_ingredients(minimal, tmp_path, monkeypatch, caplog):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(get_settings(), "kptncook_group_ingredients_by_typ", True)
+    recipe = Recipe.model_validate(
+        {
+            **minimal,
+            "imageList": [],
+            "servings": 2,
+            "ingredients": [
+                {
+                    "quantity": 1,
+                    "ingredient": {
+                        "typ": group,
+                        "category": "synthetic",
+                        "localizedTitle": {"en": title},
+                    },
+                    "measure": "g",
+                }
+                for group, title in [
+                    ("basic", " "),
+                    ("regular", "Flour, sifted twice"),
+                    ("regular", ""),
+                ]
+            ],
+        }
+    )
+
+    (filename,) = TandoorExporter().export([recipe])
+    with zipfile.ZipFile(filename) as archive:
+        payload = json.loads(archive.read("recipe.json"))
+
+    assert payload["ingredients"] == [
+        {"note": "You need", "is_header": True, "no_amount": True, "amount": 0},
+        {
+            "amount": 2,
+            "unit": {"name": "g"},
+            "food": {"name": "Flour, sifted twice"},
+        },
+    ]
+    for row in (1, 3):
+        assert (
+            f"Skipping Tandoor main ingredient row {row} in recipe {recipe.id.oid}"
+            in caplog.text
+        )

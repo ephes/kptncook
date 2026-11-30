@@ -6,6 +6,10 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Omit unnamed Tandoor main ingredients and empty ingredient groups, and log
+  the source row and recipe ID for each omission.
+- Preserve the Paprika archive receipt or original export error when temporary
+  staging cleanup fails, and log a cleanup warning.
 - Verify recipe store and backup staging file ownership before replacement
   or cleanup, preserving substituted files.
 - Abort incomplete recipe backup staging writes before replacing the recovery

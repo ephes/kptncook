@@ -14,6 +14,7 @@ import logging
 import os
 import secrets
 import tempfile
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -75,38 +76,38 @@ class PaprikaExporter:
         budget = ExportBudget()
         index = -1
         failed_recipe_id = "archive"
+        scratch = tempfile.TemporaryDirectory()
         try:
-            with tempfile.TemporaryDirectory() as tmp_dir:
-                entries = []
-                for index, (identifier, recipe) in enumerate(unique.items()):
-                    failed_recipe_id = identifier
-                    path = Path(tmp_dir) / f"recipe_{identifier}.paprikarecipe"
-                    data = self.get_recipe_as_json_string(recipe, budget=budget).encode(
-                        "utf-8"
-                    )
-                    budget.charge_output(len(data))
-                    with path.open("wb") as output:
-                        with gzip.GzipFile(
-                            filename=str(path),
-                            mode="wb",
-                            fileobj=BudgetedWriter(output, budget),
-                        ) as compressed:
-                            compressed.write(data)
-                    entries.append((path.name, path))
-                filename_full_path = Path(tmp_dir) / filename
-                failed_recipe_id = "archive"
-                write_zip(filename_full_path, entries, budget=budget)
-                # never overwrite an existing export; pick a free name instead
-                disambiguator = recipes[0].id.oid if len(unique) == 1 else None
-                target = move_to_free_target(
-                    source=filename_full_path,
-                    directory=Path.cwd(),
-                    stem=Path(filename).stem,
-                    extension=Path(filename).suffix,
-                    disambiguator=disambiguator,
-                    budget=budget,
+            tmp_dir = Path(scratch.name)
+            entries = []
+            for index, (identifier, recipe) in enumerate(unique.items()):
+                failed_recipe_id = identifier
+                path = tmp_dir / f"recipe_{identifier}.paprikarecipe"
+                data = self.get_recipe_as_json_string(recipe, budget=budget).encode(
+                    "utf-8"
                 )
-                return target.name
+                budget.charge_output(len(data))
+                with path.open("wb") as output:
+                    with gzip.GzipFile(
+                        filename=str(path),
+                        mode="wb",
+                        fileobj=BudgetedWriter(output, budget),
+                    ) as compressed:
+                        compressed.write(data)
+                entries.append((path.name, path))
+            filename_full_path = tmp_dir / filename
+            failed_recipe_id = "archive"
+            write_zip(filename_full_path, entries, budget=budget)
+            # never overwrite an existing export; pick a free name instead
+            disambiguator = recipes[0].id.oid if len(unique) == 1 else None
+            target = move_to_free_target(
+                source=filename_full_path,
+                directory=Path.cwd(),
+                stem=Path(filename).stem,
+                extension=Path(filename).suffix,
+                disambiguator=disambiguator,
+                budget=budget,
+            )
         except (ExportLimitError, ExportPublicationUncertain) as exc:
             # Paprika publishes one archive: staged recipes are not receipts.
             raise BatchExportError(
@@ -116,6 +117,15 @@ class PaprikaExporter:
                 exc,
                 unpublished_count=len(unique),
             ) from exc
+        finally:
+            try:
+                scratch.cleanup()
+            except OSError:
+                with suppress(Exception):
+                    logger.warning(
+                        "Could not clean up Paprika staging directory %s", scratch.name
+                    )
+        return target.name
 
     def get_export_filename(
         self, export_data: dict[str, Any], recipes: list[Recipe]

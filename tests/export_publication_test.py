@@ -5,6 +5,7 @@ import gc
 import gzip
 import json
 import os
+import tempfile
 import weakref
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -255,6 +256,45 @@ def test_paprika_mid_batch_failure_publishes_nothing(minimal, tmp_path, monkeypa
         PaprikaExporter().export(recipes)
     assert len(calls) == 2
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("fail_staging", [False, True])
+def test_paprika_scratch_cleanup_preserves_export_outcome(
+    minimal, tmp_path, monkeypatch, caplog, fail_staging
+):
+    out = tmp_path / "out"
+    out.mkdir()
+    monkeypatch.chdir(out)
+    recipe = Recipe.model_validate(minimal)
+    exporter = PaprikaExporter()
+    staging_error = OSError("synthetic staging fault")
+    cleanup = tempfile.TemporaryDirectory.cleanup
+
+    def serialize(*args, **kwargs):
+        if fail_staging:
+            raise staging_error
+        return "{}"
+
+    def fail_cleanup(directory):
+        cleanup(directory)
+        raise PermissionError("synthetic scratch cleanup fault")
+
+    monkeypatch.setattr(exporter, "get_recipe_as_json_string", serialize)
+    monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", fail_cleanup)
+
+    if fail_staging:
+        with pytest.raises(OSError) as error:
+            exporter.export([recipe])
+        assert error.value is staging_error
+        assert not list(out.iterdir())
+    else:
+        filename = exporter.export([recipe])
+        assert list(out.iterdir()) == [out / filename]
+        with zipfile.ZipFile(filename) as archive:
+            assert archive.testzip() is None
+            assert archive.namelist() == [f"recipe_{recipe.id.oid}.paprikarecipe"]
+
+    assert "Could not clean up Paprika staging directory" in caplog.text
 
 
 @pytest.mark.parametrize("with_budget", [False, True])

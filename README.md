@@ -634,9 +634,10 @@ Failures before note publication remove attempt-owned assets when safe and sync
 the asset directory after removal. If either operation raises an I/O error,
 the export attempts to log uncertain asset cleanup and reports the original note
 failure even if logging raises. Warnings about a failed staging unlink are also
-best-effort and preserve the publication result. Tandoor and Markdown also warn
-if a temporary staging directory cannot be removed. A confirmed archive or
-Markdown note and its image still count as completed, and the batch continues.
+best-effort and preserve the publication result. Paprika, Tandoor and
+Markdown also warn if a temporary staging directory cannot be removed. A
+confirmed archive or Markdown note and its image still count as completed.
+If staging failed earlier, the original export error reaches the caller.
 A failure or interruption during post-link directory sync reports the published
 path with uncertain durability, retaining all visible files and assets a
 visible note references.
@@ -1130,7 +1131,10 @@ once to the exported serving count. Section headings are presentation metadata,
 never food or step-reference targets (Tandoor headers carry zero amount and
 `no_amount`). Mealie links a step's source ID to every matching real row, including
 duplicate IDs in different groups. Tandoor retains the step's explicit ingredient
-names and quantities; Paprika and Markdown retain instruction text. The offline
+names and quantities; Paprika and Markdown retain instruction text. Tandoor
+omits main ingredients without a resolvable name and logs their recipe ID and
+one-based row number in the source ingredient list. Groups are shown when at
+least one ingredient remains. The offline
 `tests/grouped_export_journey_test.py` checks these contracts together through the
 native Mealie ZIP import and Tandoor/Paprika/Markdown file exporters.
 

@@ -243,17 +243,32 @@ class TandoorExporter:
 
     def get_ingredients(self, recipe: Recipe) -> list[dict[str, Any]]:
         ingredients = []
+        skipped: set[int] = set()
         for group_label, group_ingredients in iter_ingredient_groups(
             recipe.ingredients
         ):
-            if group_label:
-                ingredients.append(self.get_group_header_payload(label=group_label))
+            rows = []
             for ingredient in group_ingredients:
-                ingredients.append(
-                    self.get_ingredient_payload(
-                        ingredient=ingredient, servings=recipe.servings
-                    )
+                payload = self.get_ingredient_payload(
+                    ingredient=ingredient, servings=recipe.servings
                 )
+                if payload is None:
+                    skipped.add(id(ingredient))
+                else:
+                    rows.append(payload)
+            if rows and group_label:
+                ingredients.append(self.get_group_header_payload(label=group_label))
+            ingredients.extend(rows)
+        if skipped:
+            for row, ingredient in enumerate(recipe.ingredients, start=1):
+                if id(ingredient) in skipped:
+                    with suppress(Exception):
+                        logger.warning(
+                            "Skipping Tandoor main ingredient row %d in recipe %s "
+                            "without a resolvable food name",
+                            row,
+                            recipe.id.oid,
+                        )
         return ingredients
 
     def get_group_header_payload(self, label: str) -> dict[str, Any]:
@@ -261,8 +276,10 @@ class TandoorExporter:
 
     def get_ingredient_payload(
         self, ingredient: Ingredient, servings: int = 1
-    ) -> dict[str, Any]:
-        ingredient_name = self.get_ingredient_name(ingredient=ingredient) or ""
+    ) -> dict[str, Any] | None:
+        ingredient_name = self.get_ingredient_name(ingredient=ingredient)
+        if not ingredient_name:
+            return None
         payload = {
             "amount": scale_quantity(ingredient.quantity, servings),
             "unit": self.get_unit_payload(measure=ingredient.measure),
