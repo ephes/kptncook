@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import stat
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
@@ -92,6 +93,15 @@ class MealieSyncFailure:
     recipe_id: str
     recipe_name: str
     reason: str
+
+
+@dataclass(frozen=True)
+class MealieSyncProgress:
+    """Bounded receipt attached to an interrupted Mealie sync."""
+
+    created_count: int = 0
+    failed_count: int = 0
+    unverified_recipe_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -485,8 +495,10 @@ def _warn_best_effort(message: str, *args: str) -> None:
 
 
 def sync_with_mealie_result() -> SyncWithMealieResult:
+    """Attach ``mealie_sync_progress`` to a KeyboardInterrupt during sync."""
     client = get_mealie_client()
     result: SyncWithMealieResult | None = None
+    progress = MealieSyncProgress()
     try:
         with _mealie_sync_lock() as cleanup_warnings:
             kptncook_recipes_from_mealie = get_kptncook_recipes_from_mealie(client)
@@ -494,7 +506,6 @@ def sync_with_mealie_result() -> SyncWithMealieResult:
             ids_in_mealie = {
                 r.extras.get("kptncook_id") for r in kptncook_recipes_from_mealie
             }
-            created_count = 0
             failed_ids: set[str] = set()
             failed_recipes: list[MealieSyncFailure] = []
             for recipe in repository_result.recipes:
@@ -508,7 +519,9 @@ def sync_with_mealie_result() -> SyncWithMealieResult:
                     or "Unknown title"
                 )
                 try:
-                    client.create_recipe(kptncook_to_mealie(recipe))
+                    converted = kptncook_to_mealie(recipe)
+                    progress = replace(progress, unverified_recipe_id=oid)
+                    client.create_recipe(converted)
                 except Exception as exc:
                     # Conversion, validation and serialization failures are local to this
                     # recipe; keep processing the rest of the batch. Name collisions are
@@ -516,11 +529,20 @@ def sync_with_mealie_result() -> SyncWithMealieResult:
                     failed_ids.add(oid)
                     reason = _describe_mealie_failure(exc)
                 else:
+                    progress = replace(
+                        progress,
+                        created_count=progress.created_count + 1,
+                        unverified_recipe_id=None,
+                    )
                     ids_in_mealie.add(oid)
-                    created_count += 1
                     continue
                 failure = MealieSyncFailure(oid, recipe_name, reason)
                 failed_recipes.append(failure)
+                progress = replace(
+                    progress,
+                    failed_count=len(failed_recipes),
+                    unverified_recipe_id=None,
+                )
                 _warn_best_effort(
                     "Failed to sync recipe %s (%s) with Mealie: %s",
                     failure.recipe_name,
@@ -528,10 +550,18 @@ def sync_with_mealie_result() -> SyncWithMealieResult:
                     failure.reason,
                 )
             result = SyncWithMealieResult(
-                created_count=created_count,
+                created_count=progress.created_count,
                 invalid_repository_entries=repository_result.invalid_entries,
                 failed_recipes=failed_recipes,
             )
+    except KeyboardInterrupt as exc:
+        unverified_id = progress.unverified_recipe_id
+        if unverified_id is not None and not re.fullmatch(
+            r"[A-Za-z0-9_-]{1,64}", unverified_id
+        ):
+            progress = replace(progress, unverified_recipe_id="<ID omitted>")
+        setattr(exc, "mealie_sync_progress", progress)
+        raise
     finally:
         try:
             client.close()

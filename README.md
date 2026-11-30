@@ -278,6 +278,10 @@ Once Mealie acknowledges a creation, later rows with the same KptnCook ID are
 skipped in that run. A failed attempt is reported separately and also prevents
 another attempt for that ID in the same run. When the outcome is unknown, the
 next sync checks the remote inventory before deciding whether to create it.
+Ctrl-C during Mealie sync reports confirmed creations, failed attempts and the
+KptnCook ID of any in-progress import whose outcome remains unverified. The
+next sync checks the remote inventory before creating recipes. Library callers
+can read the `mealie_sync_progress` receipt on the original `KeyboardInterrupt`.
 
 Each Mealie recipe conversion uses one settings snapshot for its translations,
 ingredient grouping, image host allowlist and default KptnCook API key.

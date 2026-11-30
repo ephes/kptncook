@@ -30,6 +30,7 @@ from kptncook.services.discovery import (
 )
 from kptncook.services.repository import list_repository_ids, save_recipe_entries
 from kptncook.services.workflows import (
+    MealieSyncProgress,
     UserFacingError,
     backup_kptncook_favorites as backup_kptncook_favorites_workflow,
     delete_recipes_by_selection,
@@ -212,7 +213,23 @@ def sync_with_mealie() -> None:
     """
     Sync locally saved recipes with mealie.
     """
-    result = _run_or_exit(sync_with_mealie_workflow)
+    try:
+        result = _run_or_exit(sync_with_mealie_workflow)
+    except KeyboardInterrupt as exc:
+        progress = getattr(exc, "mealie_sync_progress", None)
+        if isinstance(progress, MealieSyncProgress):
+            typer.echo(
+                f"Mealie sync interrupted. Confirmed creations: {progress.created_count}. "
+                f"Failed attempts: {progress.failed_count}.",
+                err=True,
+            )
+            if progress.unverified_recipe_id is not None:
+                typer.echo(
+                    f"Unverified Mealie import for recipe {progress.unverified_recipe_id}. "
+                    "The next sync checks the remote inventory before creating recipes.",
+                    err=True,
+                )
+        raise
     _print_repository_warnings(result.invalid_repository_entries)
     rprint(f"Created {result.created_count} recipes")
     if result.failed_recipes:

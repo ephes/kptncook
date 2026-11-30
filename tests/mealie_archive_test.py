@@ -8,12 +8,15 @@ import subprocess
 import sys
 from email.parser import BytesParser
 from email.policy import default
+from importlib import import_module
 from pathlib import Path
 from zipfile import ZipFile
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
+from kptncook.cli import app
 from kptncook.mealie import (
     MealieApiClient,
     RecipeWithImage,
@@ -26,6 +29,9 @@ from kptncook.mealie import (
     RecipeTag,
 )
 from kptncook.models import Image
+from kptncook.models import Recipe as KptnCookRecipe
+from kptncook.services import workflows
+from kptncook.services.repository import RepositoryRecipesResult
 
 
 def archive_payload(request):
@@ -41,6 +47,82 @@ def archive_payload(request):
     with ZipFile(io.BytesIO(parts[0].get_payload(decode=True))) as archive:
         assert archive.namelist() == ["recipe.json"]
         return json.loads(archive.read("recipe.json"))
+
+
+@pytest.mark.parametrize("entrypoint", ["workflow", "sync-with-mealie", "sync"])
+def test_interrupted_mealie_import_keeps_progress(monkeypatch, minimal, entrypoint):
+    interrupt = KeyboardInterrupt("private transport detail")
+    ids = [digit * 24 for digit in "123"]
+    recipes = [
+        KptnCookRecipe.model_validate({**minimal, "_id": {"$oid": oid}}) for oid in ids
+    ]
+    stored = {}
+    posts = []
+
+    def handle(request):
+        path = request.url.path
+        if path == "/api/app/about":
+            return httpx.Response(200, json={"version": "v3.28.0"})
+        if request.method == "POST" and path == "/api/recipes/create/zip":
+            extras = archive_payload(request)["extras"]
+            oid = extras["kptncook_id"]
+            posts.append(oid)
+            stored[oid] = {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "slug": oid,
+                "extras": extras,
+                "name": "Synthetic",
+            }
+            if oid == ids[1]:
+                raise interrupt
+            return httpx.Response(201, json=oid)
+        if request.method == "GET" and path.startswith("/api/recipes/"):
+            return httpx.Response(200, json=stored[path.rsplit("/", 1)[-1]])
+        pytest.fail(f"Unexpected {request.method} {path}")
+
+    monkeypatch.setattr(
+        workflows,
+        "get_kptncook_recipes_from_mealie",
+        lambda _client: list(map(Recipe.model_validate, stored.values())),
+    )
+    monkeypatch.setattr(
+        workflows,
+        "load_kptncook_recipes_from_repository",
+        lambda: RepositoryRecipesResult(recipes, []),
+    )
+    monkeypatch.setattr(
+        workflows,
+        "kptncook_to_mealie",
+        lambda recipe: RecipeWithImage(
+            name="Synthetic",
+            extras={"source": "kptncook", "kptncook_id": recipe.id.oid},
+        ),
+    )
+    monkeypatch.setattr(
+        import_module("kptncook.cli"), "save_todays_recipes", lambda: None
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = MealieApiClient("https://example.test/api", client=http)
+        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        if entrypoint == "workflow":
+            with pytest.raises(KeyboardInterrupt) as caught:
+                workflows.sync_with_mealie_result()
+            assert caught.value is interrupt
+            receipt = caught.value.mealie_sync_progress
+            assert receipt.created_count == 1
+            assert receipt.failed_count == 0
+            assert receipt.unverified_recipe_id == ids[1]
+        else:
+            result = CliRunner().invoke(app, [entrypoint])
+            assert result.exit_code == 130
+            assert "Confirmed creations: 1. Failed attempts: 0." in result.output
+            assert f"Unverified Mealie import for recipe {ids[1]}" in result.output
+            assert "private transport detail" not in result.output
+
+        assert posts == ids[:2]
+        assert workflows.sync_with_mealie_result().created_count == 1
+        assert posts == ids
 
 
 def _capture_archive_tags():

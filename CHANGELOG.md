@@ -6,6 +6,8 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Report confirmed Mealie creations, failed attempts and any unverified import
+  when Ctrl-C interrupts a sync, preserving the interrupt.
 - Reject unpaired Unicode surrogates in recipe keys and values before
   repository writes or file exports.
 - Refuse nonfinite numbers in nested recipe data on repository reads and before
