@@ -3,8 +3,7 @@
 import re
 from collections.abc import Iterator, Sequence
 
-from kptncook.repositories import MAX_STORE_BYTES
-
+MAX_STORE_BYTES = 64 * 1024 * 1024
 MAX_RECIPES = 4096
 MAX_RECIPE_DEPTH = 32
 # Per-recipe envelope: a real KptnCook recipe needs roughly 7,000 values/keys

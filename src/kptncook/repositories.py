@@ -7,6 +7,7 @@ remote api, maybe mealie... hmm.
 
 import errno
 import json
+import math
 import os
 import stat
 import tempfile
@@ -14,19 +15,21 @@ from time import monotonic, sleep
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import date
+from itertools import chain
 from pathlib import Path
 from typing import List  # noqa F401
 from typing import TextIO
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 import portalocker
 
 from pydantic import BaseModel, RootModel, ValidationError
 
 from kptncook.durability import fsync_directory
+from kptncook.recipe_admission import MAX_STORE_BYTES as MAX_STORE_BYTES
+from kptncook.recipe_admission import has_surrogate_code_points
 
 
-MAX_STORE_BYTES = 64 * 1024 * 1024
 STORE_LOCK_TIMEOUT_SECONDS = 30.0
 
 
@@ -69,6 +72,39 @@ class RecipeListInDb(RootModel):
 
     def __getitem__(self, item):
         return self.root[item]
+
+
+def _validate_recipe_json(recipes: Iterable[RecipeInDb]) -> None:
+    # Walk one record at a time to keep diagnostics independent of its contents.
+    for position, recipe in enumerate(recipes, start=1):
+        error_prefix = f"Repository record {position} contains invalid data"
+        stack: list[tuple[Iterator[object], int]] = [
+            (chain.from_iterable(recipe.data.items()), id(recipe.data))
+        ]
+        active = {id(recipe.data)}
+        while stack:
+            children, owner = stack[-1]
+            try:
+                node = next(children)
+            except StopIteration:
+                stack.pop()
+                active.remove(owner)
+                continue
+            if isinstance(node, float) and not math.isfinite(node):
+                raise RepositoryError(f"{error_prefix}: nonfinite number.")
+            if isinstance(node, str) and has_surrogate_code_points(node):
+                raise RepositoryError(f"{error_prefix}: invalid Unicode scalar text.")
+            if isinstance(node, (dict, list, tuple, set, frozenset)):
+                owner = id(node)
+                if owner in active:
+                    raise RepositoryError(f"{error_prefix}: cyclic recipe data.")
+                active.add(owner)
+                values: Iterator[object]
+                if isinstance(node, dict):
+                    values = chain.from_iterable(node.items())
+                else:
+                    values = iter(node)
+                stack.append((values, owner))
 
 
 @dataclass(frozen=True)
@@ -301,6 +337,7 @@ class RecipeRepository:
     ):
         self._ensure_parent_dir()
         models = RecipeListInDb.model_validate(locked.values())
+        _validate_recipe_json(models)
         payload = models.model_dump_json().encode("utf-8")
         if len(payload) > MAX_STORE_BYTES:
             raise RepositoryError(
@@ -427,12 +464,15 @@ class RecipeRepository:
         except (ValueError, RecursionError):
             raise RepositoryError("Repository contains invalid JSON data.") from None
         try:
-            return RecipeListInDb.model_validate(decoded), snapshot
+            models = RecipeListInDb.model_validate(decoded)
         except ValidationError as exc:
             raise RepositoryError(
                 f"Repository file {self.path} contains invalid data: "
                 f"{format_validation_error(exc)}"
             ) from exc
+
+        _validate_recipe_json(models)
+        return models, snapshot
 
     def _fetch_all(self):
         models, _snapshot = self._read_models()

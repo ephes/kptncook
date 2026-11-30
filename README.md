@@ -143,7 +143,8 @@ Selected OID/UID lookups read one raw repository snapshot and validate full
 recipe models only for matching identities. Warnings concern malformed matching
 records and retain their original store positions; unrelated malformed recipes
 are reported by full listings/exports instead. The raw JSON store is still read
-and checked in full, including its duplicate-OID admission policy.
+and checked in full, including its number and text checks and duplicate-OID
+admission policy.
 Repository library calls that log skipped rows still return the valid recipes
 if a logging handler fails to deliver a warning.
 
@@ -733,7 +734,13 @@ Integers that exceed Python's decimal digit limit are reported as invalid JSON
 without exposing the value or replacing either snapshot.
 Duplicate JSON object member names at every nesting level (including escaped
 spellings) are refused before model validation, with no member names or values
-in the diagnostic. Repeated array values are unaffected.
+in the diagnostic. Repeated array values are unaffected. The repository refuses
+nonfinite numbers, including overflow to infinity, anywhere in a stored recipe
+or before serializing a write. It also refuses unpaired Unicode surrogates in
+recipe keys and string values. Paired JSON escapes and literal supplementary
+characters are accepted. Errors identify the record position without quoting
+its data. Refused reads prevent exports, and refused writes preserve the
+primary and recovery backup.
 Library deletion calls deduplicate requested IDs in encounter order, reporting
 each deleted or missing ID once and committing at most once.
 Identifier-based reads and mutations reject records whose `_id.$oid` is not a

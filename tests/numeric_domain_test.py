@@ -2,6 +2,7 @@
 
 import copy
 import json
+from functools import partial
 from unittest.mock import Mock
 
 import pytest
@@ -154,6 +155,32 @@ def test_invalid_stored_numeric_recipe_never_reaches_export(
         json.dumps([{"date": "2026-01-01", "data": minimal}]), encoding="utf-8"
     )
     monkeypatch.setattr(service, "get_repository", lambda: repo)
+    if invalid == "quantity":
+        # Raw nonfinite JSON prevents publication. Other numeric errors are
+        # rejected later, when individual recipe models are built.
+        if format == "mealie":
+            client = Mock()
+            monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+            monkeypatch.setattr(
+                workflows, "get_kptncook_recipes_from_mealie", lambda client: []
+            )
+            downstream = client.create_recipe
+            run = workflows.sync_with_mealie_result
+        else:
+            downstream = Mock()
+            exporter = getattr(workflows, f"{format.capitalize()}Exporter")
+            monkeypatch.setattr(exporter, "export", downstream)
+            run = partial(
+                getattr(workflows, f"export_recipes_to_{format}_result"), None
+            )
+        with pytest.raises(
+            workflows.UserFacingError, match="record 1 contains invalid data: nonfinite"
+        ) as error:
+            run()
+        downstream.assert_not_called()
+        assert "synthetic-private-value" not in str(error.value)
+        return
+
     if format == "mealie":
         client = Mock()
         monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)

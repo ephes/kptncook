@@ -175,3 +175,68 @@ def test_duplicated_feed_is_refused_at_save_boundary(
     assert "repair duplicates" not in str(error.value)
     assert repo.path.read_bytes() == b"[]"
     assert repo.backup_path.read_bytes() == b"previous recovery"
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e400"])
+def test_nonfinite_legacy_metadata_refuses_unrelated_upsert(tmp_path, number):
+    repo = RecipeRepository(tmp_path)
+    stored = entry("stored", "private synthetic title")
+    stored.data["ingredients"] = [{"metadata": [None, "NUMBER"]}]
+    original = json.dumps([stored.model_dump(mode="json")]).replace('"NUMBER"', number)
+    repo.path.write_bytes(original.encode())
+    repo.backup_path.write_bytes(b"previous recovery")
+
+    with pytest.raises(
+        RepositoryError, match="Repository record 1 contains invalid data: nonfinite"
+    ) as error:
+        repo.add(entry("new"))
+
+    assert "private synthetic title" not in str(error.value)
+    assert repo.path.read_bytes() == original.encode()
+    assert repo.backup_path.read_bytes() == b"previous recovery"
+
+
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_incoming_metadata_preserves_repository(tmp_path, number):
+    repo = RecipeRepository(tmp_path)
+    repo.path.write_bytes(b"[]")
+    repo.backup_path.write_bytes(b"previous recovery")
+    incoming = entry("new")
+    incoming.data["ingredients"] = [{"metadata": [None, number]}]
+
+    with pytest.raises(
+        RepositoryError, match="record 1 contains invalid data: nonfinite"
+    ):
+        repo.add_list([incoming])
+
+    assert repo.path.read_bytes() == b"[]"
+    assert repo.backup_path.read_bytes() == b"previous recovery"
+
+
+@pytest.mark.parametrize(
+    "metadata", [{"synthetic \ud800 key": None}, {"name": "\udfff"}]
+)
+@pytest.mark.parametrize("legacy", [False, True])
+def test_unpaired_recipe_text_preserves_repository(tmp_path, metadata, legacy):
+    repo = RecipeRepository(tmp_path)
+    malformed = entry("stored", "private synthetic title")
+    malformed.data["ingredients"] = [{"metadata": metadata}]
+    original = (
+        json.dumps(
+            [{"date": malformed.date.isoformat(), "data": malformed.data}]
+        ).encode("ascii")
+        if legacy
+        else b"[]"
+    )
+    repo.path.write_bytes(original)
+    repo.backup_path.write_bytes(b"previous recovery")
+
+    with pytest.raises(
+        RepositoryError,
+        match="record 1 contains invalid data: invalid Unicode scalar text",
+    ) as error:
+        repo.add(entry("new") if legacy else malformed)
+
+    assert "private synthetic title" not in str(error.value)
+    assert repo.path.read_bytes() == original
+    assert repo.backup_path.read_bytes() == b"previous recovery"

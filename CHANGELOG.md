@@ -6,6 +6,10 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Reject unpaired Unicode surrogates in recipe keys and values before
+  repository writes or file exports.
+- Refuse nonfinite numbers in nested recipe data on repository reads and before
+  writes can replace the recipe store or rotate its recovery backup.
 - Omit unnamed Tandoor main ingredients and empty ingredient groups, and log
   the source row and recipe ID for each omission.
 - Preserve the Paprika archive receipt or original export error when temporary
