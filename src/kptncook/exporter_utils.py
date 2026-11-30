@@ -187,6 +187,20 @@ _LINK_UNSUPPORTED_ERRNOS = frozenset(
 )
 
 
+# The publication path calls these functions with ``dir_fd``. Capture them at
+# import so a platform lacking ``linkat`` (``os.link`` without directory-relative
+# support) reports missing directory-relative operations, not missing hard links.
+_DIR_FD_FUNCTIONS = frozenset(
+    function
+    for function in (os.open, os.stat, os.unlink, getattr(os, "link", None))
+    if function is not None
+)
+
+
+def _dir_fd_operations_supported() -> bool:
+    return _DIR_FD_FUNCTIONS <= os.supports_dir_fd
+
+
 def _hard_links_unsupported(directory: Path, reason: str) -> UserFacingError:
     return UserFacingError(
         f"Could not publish the export in {directory}: the destination must "
@@ -464,7 +478,7 @@ def move_to_free_target(
         ):
             raise UserFacingError("Export source must be a regular file.")
         source_generation = _export_source_generation(source_info)
-        if not os.supports_dir_fd:
+        if not _dir_fd_operations_supported():
             raise UserFacingError(
                 "Export publication requires directory-relative file operations."
             )

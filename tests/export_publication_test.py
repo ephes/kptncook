@@ -148,6 +148,23 @@ def test_export_syncs_original_directory_after_destination_moves(
     assert source.read_bytes() == b"complete export"
 
 
+def test_export_reports_missing_directory_relative_link(tmp_path, monkeypatch):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"complete synthetic archive")
+    out = tmp_path / "out"
+    out.mkdir()
+    monkeypatch.setattr(
+        os, "supports_dir_fd", os.supports_dir_fd - {os.link}, raising=True
+    )
+
+    with pytest.raises(UserFacingError, match="directory-relative") as exc_info:
+        move_to_free_target(source, out, "name", ".zip")
+
+    assert "hard links" not in str(exc_info.value)
+    assert list(out.iterdir()) == []
+    assert source.exists()
+
+
 @pytest.mark.parametrize("with_budget", [False, True])
 def test_short_sibling_copy_preserves_existing_note(tmp_path, monkeypatch, with_budget):
     source = tmp_path / "staged.md"

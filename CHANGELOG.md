@@ -8,6 +8,8 @@ Unreleased
 ### Fixes
 - Stage, link and sync exports in the same open directory. Report destination
   movement after linking and preserve the export in the original directory.
+  A platform without directory-relative linking reports that, not missing
+  hard-link support.
 - Abort export publication if the source changes during the copy and preserve
   a source replacement encountered during post-publication cleanup.
 - Preserve the previous recovery backup when a save batch matches the current
