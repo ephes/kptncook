@@ -6,6 +6,8 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Abort incomplete recipe backup staging writes before replacing the recovery
+  backup or primary store.
 - Skip malformed recipe summary ID values and use valid sibling aliases when
   building recipe search payloads.
 - Reject malformed identifiers on recognized recipe share routes and report

@@ -788,7 +788,8 @@ before either snapshot is replaced. Every successful write remains reloadable.
 
 Before replacing the repository, the exact bounded bytes admitted for the mutation
 are copied to a sibling temporary backup, flushed and fsynced, then atomically
-moved over `.backup`. The primary generation (device, inode, type, size and
+moved over `.backup`. An incomplete backup staging write aborts the operation
+and preserves both existing files. The primary generation (device, inode, type, size and
 modification/change timestamps) is checked after reading, before backup publication
 and before primary replacement. A changed, removed or newly appeared primary
 refuses the mutation; reload and retry after external editing has finished.

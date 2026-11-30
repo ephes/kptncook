@@ -228,7 +228,7 @@ def test_short_store_stage_write_preserves_primary_and_backup(tmp_path, monkeypa
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
-@pytest.mark.parametrize("failure", ["copy", "fsync", "replace"])
+@pytest.mark.parametrize("failure", ["write", "fsync", "replace"])
 def test_backup_failure_preserves_both_files(tmp_path, monkeypatch, failure):
     repo = RecipeRepository(tmp_path)
     recipe = RecipeInDb(date=date.today(), data={"_id": {"$oid": "1"}})
@@ -237,9 +237,19 @@ def test_backup_failure_preserves_both_files(tmp_path, monkeypatch, failure):
     repo.backup_path.write_bytes(b"previous recovery snapshot")
     backup_bytes = repo.backup_path.read_bytes()
 
-    def failing_copy(source, target):
-        target.write(b"partial")
-        raise OSError("copy failed")
+    temporary = repositories_module.tempfile.NamedTemporaryFile
+
+    def failing_backup_stage(*args, **kwargs):
+        stream = temporary(*args, **kwargs)
+        if kwargs.get("prefix") == f".{repo.backup_path.name}.":
+            write = stream.write
+
+            def failing_write(data):
+                write(data[:1])
+                raise OSError("backup stage write failed")
+
+            stream.write = failing_write
+        return stream
 
     original_fsync = repositories_module.os.fsync
     synced_files = 0
@@ -258,8 +268,10 @@ def test_backup_failure_preserves_both_files(tmp_path, monkeypatch, failure):
             raise OSError("replace failed")
         return original_replace(source, target)
 
-    if failure == "copy":
-        monkeypatch.setattr(repositories_module.shutil, "copyfileobj", failing_copy)
+    if failure == "write":
+        monkeypatch.setattr(
+            repositories_module.tempfile, "NamedTemporaryFile", failing_backup_stage
+        )
     elif failure == "fsync":
         monkeypatch.setattr(repositories_module.os, "fsync", failing_fsync)
     else:

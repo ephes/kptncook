@@ -106,14 +106,25 @@ def test_primary_replaced_while_staging_backup_preserves_recovery(
     repo = RecipeRepository(tmp_path)
     repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "old"}}))
     repo.backup_path.write_bytes(b"previous recovery")
-    copy = repositories.shutil.copyfileobj
+    temporary = repositories.tempfile.NamedTemporaryFile
 
-    def replace_while_copying(source, target):
-        repo.path.unlink()
-        repo.path.write_bytes(b"[]")
-        return copy(source, target)
+    def replace_while_staging_backup(*args, **kwargs):
+        stream = temporary(*args, **kwargs)
+        if kwargs.get("prefix") == f".{repo.backup_path.name}.":
+            write = stream.write
 
-    monkeypatch.setattr(repositories.shutil, "copyfileobj", replace_while_copying)
+            def replace_then_write(data):
+                staged = tmp_path / "new-primary"
+                staged.write_bytes(b"[]")
+                os.replace(staged, repo.path)
+                return write(data)
+
+            stream.write = replace_then_write
+        return stream
+
+    monkeypatch.setattr(
+        repositories.tempfile, "NamedTemporaryFile", replace_while_staging_backup
+    )
     with pytest.raises(RepositoryError, match="changed"):
         repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "new"}}))
     assert repo.path.read_bytes() == b"[]"
@@ -228,3 +239,44 @@ def test_mutation_refuses_generation_replaced_after_open(tmp_path, monkeypatch):
     assert repo.path.read_bytes() == b"[]"
     assert repo.backup_path.read_bytes() == b"previous recovery"
     assert list(tmp_path.glob(".*.tmp")) == []
+
+
+@pytest.mark.parametrize("operation", ["mutation", "backup"])
+def test_short_backup_stage_write_preserves_both_generations(
+    tmp_path, monkeypatch, operation
+):
+    from kptncook import repositories
+
+    repo = RecipeRepository(tmp_path)
+    repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "first"}}))
+    repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "second"}}))
+    primary_bytes = repo.path.read_bytes()
+    backup_bytes = repo.backup_path.read_bytes()
+    third = RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "third"}})
+    write = repo.create_backup if operation == "backup" else lambda: repo.add(third)
+    temporary = repositories.tempfile.NamedTemporaryFile
+
+    def short_backup(*args, **kwargs):
+        stream = temporary(*args, **kwargs)
+        if kwargs.get("prefix") == f".{repo.backup_path.name}.":
+            write_bytes = stream.write
+            stream.write = lambda data: write_bytes(data[:-1])
+        return stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repositories.tempfile, "NamedTemporaryFile", short_backup)
+        with pytest.raises(
+            RepositoryError, match="Incomplete repository backup staging write"
+        ):
+            write()
+
+    assert repo.path.read_bytes() == primary_bytes
+    assert repo.backup_path.read_bytes() == backup_bytes
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+    write()
+    assert repo.backup_path.read_bytes() == primary_bytes
+    if operation == "mutation":
+        assert repo.list_by_id()["third"] == third
+    else:
+        assert repo.path.read_bytes() == primary_bytes

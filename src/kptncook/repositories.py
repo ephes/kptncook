@@ -6,10 +6,8 @@ remote api, maybe mealie... hmm.
 """
 
 import errno
-import io
 import json
 import os
-import shutil
 import stat
 import tempfile
 from time import monotonic, sleep
@@ -132,18 +130,18 @@ class RecipeRepository:
         temp_path: Path | None = None
         published = False
         try:
-            with io.BytesIO(snapshot.raw) as source:
-                with tempfile.NamedTemporaryFile(
-                    "wb",
-                    dir=self.path.parent,
-                    prefix=f".{self.backup_path.name}.",
-                    suffix=".tmp",
-                    delete=False,
-                ) as target:
-                    temp_path = Path(target.name)
-                    shutil.copyfileobj(source, target)
-                    target.flush()
-                    os.fsync(target.fileno())
+            with tempfile.NamedTemporaryFile(
+                "wb",
+                dir=self.path.parent,
+                prefix=f".{self.backup_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as target:
+                temp_path = Path(target.name)
+                if target.write(snapshot.raw) != len(snapshot.raw):
+                    raise OSError("Incomplete repository backup staging write")
+                target.flush()
+                os.fsync(target.fileno())
             self._check_snapshot(snapshot)
             self._check_lock_identity(lock_info)
             os.replace(temp_path, self.backup_path)
