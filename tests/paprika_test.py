@@ -1,11 +1,15 @@
+import base64
+import hashlib
 import json
+import re
+import uuid
 import zipfile
 
 import httpx
 import pytest
 
 from kptncook.models import Recipe
-from kptncook.paprika import GeneratedData, PaprikaExporter
+from kptncook.paprika import GeneratedData, PaprikaExporter, paprika_uid
 
 
 def test_asciify_string():
@@ -104,34 +108,34 @@ def test_render(minimal, mocker):
     export_data = paprika_exporter.get_export_data(recipes=[recipe])
     [actual] = list(export_data.values())
     print("actual: ", actual)
-    expected = (
-        "{\n"
-        '   "uid":"5e5390e2740000cdf1381c64",\n'
-        '   "name":"Minimal Recipe",\n'
-        '   "directions": "Alles parat?\\n",\n'
-        '   "servings":"2",\n'
-        '   "rating":0,\n'
-        '   "difficulty":"",\n'
-        '   "ingredients":"",\n'
-        '   "notes":"",\n'
-        '   "created":"",\n'
-        '   "image_url":null,\n'
-        '   "cook_time":"",\n'
-        '   "prep_time":"20",\n'
-        '   "source":"Kptncook",\n'
-        '   "source_url":"",\n'
-        '   "hash" : "",\n'
-        '   "photo_hash":null,\n'
-        '   "photos":[],\n'
-        '   "photo": "",\n'
-        '   "nutritional_info":"calories: 100\\nprotein: 30\\nfat: 10\\ncarbohydrate: '
-        '20\\n",\n'
-        '   "photo_data":"",\n'
-        '   "photo_large":null,\n'
-        '   "categories":["Kptncook"]\n'
-        "}"
-    )
-    assert json.loads(actual) == json.loads(expected)
+    expected = {
+        "uid": paprika_uid("5e5390e2740000cdf1381c64"),
+        "name": "Minimal Recipe",
+        "directions": "Alles parat?\n",
+        "servings": "2",
+        "rating": 0,
+        "difficulty": "",
+        "ingredients": "",
+        "notes": "",
+        "description": "",
+        "created": "",
+        "image_url": "",
+        "total_time": "",
+        "cook_time": "",
+        "prep_time": "20",
+        "source": "Kptncook",
+        "source_url": "",
+        "photo_hash": "",
+        "photos": [],
+        "photo": "",
+        "nutritional_info": "calories: 100\nprotein: 30\nfat: 10\ncarbohydrate: 20\n",
+        "photo_data": "",
+        "photo_large": None,
+        "categories": ["Kptncook"],
+    }
+    actual_data = json.loads(actual)
+    assert re.fullmatch(r"[0-9A-F]{64}", actual_data.pop("hash"))
+    assert actual_data == expected
 
 
 def test_render_expands_timer_placeholders(minimal, mocker):
@@ -268,3 +272,57 @@ def test_missing_cover_is_empty(minimal):
     )
     assert data["photo"] == ""
     assert data["photo_data"] == ""
+
+
+def test_uid_is_stable_uppercase_uuid(minimal):
+    # Paprika 4 rejects recipes whose uid is not a UUID (e.g. a 24-hex OID).
+    recipe = Recipe.model_validate(minimal)
+    uid = paprika_uid(recipe.id.oid)
+    assert uid == str(uuid.UUID(uid)).upper()
+    assert uid == paprika_uid(recipe.id.oid)
+    assert uid != paprika_uid(recipe.id.oid, "cover")
+
+
+def test_photo_hash_is_sha256_of_image_bytes(minimal, mocker):
+    # Paprika 4 rejects a photo unless photo_hash is the uppercase SHA-256
+    # of the decoded image bytes.
+    image = b"\xff\xd8\xff\xe0 not really a jpeg"
+    exporter = PaprikaExporter()
+    mocker.patch.object(
+        exporter,
+        "get_generated_data",
+        return_value=GeneratedData(
+            "REZ_1_Cover.jpg", base64.b64encode(image).decode(), "", ""
+        ),
+        autospec=True,
+    )
+    recipe = Recipe.model_validate(minimal)
+    data = json.loads(exporter.get_recipe_as_json_string(recipe))
+    assert data["photo_hash"] == hashlib.sha256(image).hexdigest().upper()
+    assert data["photo"] == f"{paprika_uid(recipe.id.oid, 'cover')}.jpg"
+    assert base64.b64decode(data["photo_data"]) == image
+    # Full-size copy for Paprika, which shrinks photo_data to a thumbnail.
+    large_name = f"{paprika_uid(recipe.id.oid, 'large')}.jpg"
+    assert data["photo_large"] == large_name
+    assert data["photos"] == [
+        {
+            "name": "1",
+            "filename": large_name,
+            "hash": data["photo_hash"],
+            "data": data["photo_data"],
+        }
+    ]
+
+
+def test_content_hash_is_deterministic(minimal, mocker):
+    exporter = PaprikaExporter()
+    mocker.patch.object(
+        exporter,
+        "get_generated_data",
+        return_value=GeneratedData("", "", "2026-12-04 00:00:00", ""),
+        autospec=True,
+    )
+    recipe = Recipe.model_validate(minimal)
+    first = json.loads(exporter.get_recipe_as_json_string(recipe))["hash"]
+    second = json.loads(exporter.get_recipe_as_json_string(recipe))["hash"]
+    assert first == second
