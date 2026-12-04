@@ -6,6 +6,15 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Make Paprika exports importable by Paprika 4, which refused them as an
+  invalid file: recipe `uid`s are now stable uppercase UUIDs derived from the
+  KptnCook ID, `photo_hash` is the uppercase SHA-256 of the cover image bytes,
+  photo names are UUID-based, and the recipe `hash` is computed from the
+  content. `description` and `total_time` are included and unset text fields
+  are empty strings instead of `null`.
+- Paprika exports also carry the cover in `photos`/`photo_large`, as Paprika's
+  own exports do, so Paprika keeps the full-resolution image instead of only a
+  thumbnail. Archives with covers are about twice as large.
 - Stage, link and sync exports in the same open directory. Report destination
   movement after linking and preserve the export in the original directory.
   A platform without directory-relative linking reports that, not missing

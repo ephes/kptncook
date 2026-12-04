@@ -9,10 +9,11 @@ file format:
 
 import base64
 import gzip
+import hashlib
 import json
 import logging
 import os
-import secrets
+import uuid
 import tempfile
 from contextlib import suppress
 from datetime import datetime
@@ -51,6 +52,33 @@ from kptncook.models import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Fixed namespace so a KptnCook recipe always maps to the same Paprika UID,
+# letting Paprika recognise re-imports of the same recipe.
+PAPRIKA_UID_NAMESPACE = uuid.UUID("6f0c2f64-5a7e-4f43-9a55-6b7074636f6b")
+
+
+def paprika_uid(oid: str, purpose: str = "recipe") -> str:
+    """Return the uppercase UUID Paprika expects, derived from a KptnCook OID.
+
+    Paprika 4 refuses to import recipes whose ``uid`` is not a UUID, such as
+    the 24-hex KptnCook OID.
+    """
+    name = oid if purpose == "recipe" else f"{oid}:{purpose}"
+    return str(uuid.uuid5(PAPRIKA_UID_NAMESPACE, name)).upper()
+
+
+def _sha256_upper(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest().upper()
+
+
+def _content_hash(document: dict[str, Any]) -> str:
+    content = {
+        key: value
+        for key, value in document.items()
+        if key not in ("hash", "photo_data", "photos")
+    }
+    return _sha256_upper(json.dumps(content, sort_keys=True).encode("utf-8"))
 
 
 class GeneratedData:
@@ -152,8 +180,7 @@ class PaprikaExporter:
             recipe=recipe, budget=budget
         )
         dtnow = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        hash = secrets.token_hex(32)
-        return GeneratedData(cover_filename, cover_img, dtnow, hash)
+        return GeneratedData(cover_filename, cover_img, dtnow, "")
 
     def get_recipe_as_json_string(
         self, recipe: Recipe, *, budget: ExportBudget | None = None
@@ -164,8 +191,27 @@ class PaprikaExporter:
             if budget
             else self.get_generated_data(recipe=recipe)
         )
+        photo_bytes = (
+            base64.b64decode(generated.cover_img) if generated.cover_img else b""
+        )
+        photo_hash = _sha256_upper(photo_bytes) if photo_bytes else ""
+        # Paprika shrinks photo_data to a thumbnail on import; it keeps full
+        # resolution only for images listed in photos (see photo_large).
+        large_name = f"{paprika_uid(recipe.id.oid, 'large')}.jpg"
+        photos = (
+            [
+                {
+                    "name": "1",
+                    "filename": large_name,
+                    "hash": photo_hash,
+                    "data": generated.cover_img,
+                }
+            ]
+            if photo_bytes
+            else []
+        )
         document = {
-            "uid": str(recipe.id.oid),
+            "uid": paprika_uid(recipe.id.oid),
             "name": localized_fallback(
                 recipe.localized_title, language=get_settings().kptncook_lang
             )
@@ -182,26 +228,33 @@ class PaprikaExporter:
                 recipe.ingredients, servings=recipe.servings
             ),
             "notes": "",
+            "description": "",
             "created": generated.dtnow,
-            "image_url": None,
+            "image_url": "",
+            "total_time": "",
             "cook_time": ""
             if recipe.cooking_time is None
             else str(recipe.cooking_time),
             "prep_time": str(recipe.preparation_time),
             "source": "Kptncook",
             "source_url": "",
-            "hash": generated.hash,
-            "photo_hash": None,
-            "photos": [],
-            "photo": generated.cover_filename or "",
+            "hash": "",
+            # Paprika 4 rejects a photo whose photo_hash is not the uppercase
+            # SHA-256 of the image bytes; photo names are UUID-based like its own.
+            "photo_hash": photo_hash,
+            "photos": photos,
+            "photo": f"{paprika_uid(recipe.id.oid, 'cover')}.jpg"
+            if photo_bytes
+            else "",
             "nutritional_info": "".join(
                 f"{nutrient}: {amount}\n"
                 for nutrient, amount in recipe.recipe_nutrition
             ),
             "photo_data": generated.cover_img or "",
-            "photo_large": None,
+            "photo_large": large_name if photo_bytes else None,
             "categories": ["Kptncook"],
         }
+        document["hash"] = _content_hash(document)
         return json.dumps(document, ensure_ascii=False)
 
     def get_ingredients_text(
