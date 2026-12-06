@@ -101,7 +101,7 @@ def test_render(minimal, mocker):
     # happy path
     recipe = Recipe.model_validate(minimal)
     paprika_exporter = PaprikaExporter()
-    generated = GeneratedData("", "", "", "")
+    generated = GeneratedData("", "", "")
     mocker.patch.object(
         paprika_exporter, "get_generated_data", return_value=generated, autospec=True
     )
@@ -152,7 +152,7 @@ def test_render_expands_timer_placeholders(minimal, mocker):
     }
     recipe = Recipe.model_validate(recipe_data)
     paprika_exporter = PaprikaExporter()
-    generated = GeneratedData("", "", "", "")
+    generated = GeneratedData("", "", "")
     mocker.patch.object(
         paprika_exporter, "get_generated_data", return_value=generated, autospec=True
     )
@@ -183,7 +183,7 @@ def offline_generated_data(mocker):
     return mocker.patch.object(
         PaprikaExporter,
         "get_generated_data",
-        return_value=GeneratedData(None, None, "2026-01-01 00:00:00", "0" * 64),
+        return_value=GeneratedData(None, None, "2026-01-01 00:00:00"),
     )
 
 
@@ -283,6 +283,14 @@ def test_uid_is_stable_uppercase_uuid(minimal):
     assert uid != paprika_uid(recipe.id.oid, "cover")
 
 
+def test_uid_namespace_is_pinned():
+    # Paprika matches re-imports by uid, so changing the namespace would
+    # silently turn every re-import into a duplicate.
+    oid = "5e5390e2740000cdf1381c64"
+    assert paprika_uid(oid) == "02062649-C4A5-54F4-A593-B3B4D2730C99"
+    assert paprika_uid(oid, "cover") == "222A8B37-6314-5878-89D5-C51CA42393B8"
+
+
 def test_photo_hash_is_sha256_of_image_bytes(minimal, mocker):
     # Paprika 4 rejects a photo unless photo_hash is the uppercase SHA-256
     # of the decoded image bytes.
@@ -292,7 +300,7 @@ def test_photo_hash_is_sha256_of_image_bytes(minimal, mocker):
         exporter,
         "get_generated_data",
         return_value=GeneratedData(
-            "REZ_1_Cover.jpg", base64.b64encode(image).decode(), "", ""
+            "REZ_1_Cover.jpg", base64.b64encode(image).decode(), ""
         ),
         autospec=True,
     )
@@ -301,28 +309,41 @@ def test_photo_hash_is_sha256_of_image_bytes(minimal, mocker):
     assert data["photo_hash"] == hashlib.sha256(image).hexdigest().upper()
     assert data["photo"] == f"{paprika_uid(recipe.id.oid, 'cover')}.jpg"
     assert base64.b64decode(data["photo_data"]) == image
-    # Full-size copy for Paprika, which shrinks photo_data to a thumbnail.
-    large_name = f"{paprika_uid(recipe.id.oid, 'large')}.jpg"
-    assert data["photo_large"] == large_name
-    assert data["photos"] == [
-        {
-            "name": "1",
-            "filename": large_name,
-            "hash": data["photo_hash"],
-            "data": data["photo_data"],
-        }
-    ]
+    assert data["photos"] == []
+    assert data["photo_large"] is None
 
 
-def test_content_hash_is_deterministic(minimal, mocker):
+@pytest.mark.parametrize(
+    ("cover_name", "suffix"),
+    [("REZ_1_Cover.png", ".png"), ("REZ_1_Cover.JPEG", ".jpeg"), ("cover", ".jpg")],
+)
+def test_photo_suffix_follows_cover_name(minimal, mocker, cover_name, suffix):
     exporter = PaprikaExporter()
     mocker.patch.object(
         exporter,
         "get_generated_data",
-        return_value=GeneratedData("", "", "2026-12-04 00:00:00", ""),
+        return_value=GeneratedData(cover_name, base64.b64encode(b"img").decode(), ""),
         autospec=True,
     )
     recipe = Recipe.model_validate(minimal)
-    first = json.loads(exporter.get_recipe_as_json_string(recipe))["hash"]
-    second = json.loads(exporter.get_recipe_as_json_string(recipe))["hash"]
-    assert first == second
+    data = json.loads(exporter.get_recipe_as_json_string(recipe))
+    assert data["photo"] == f"{paprika_uid(recipe.id.oid, 'cover')}{suffix}"
+
+
+def test_content_hash_ignores_export_time(minimal, mocker):
+    # created is the export time, so it must not change the content hash.
+    exporter = PaprikaExporter()
+    mocker.patch.object(
+        exporter,
+        "get_generated_data",
+        side_effect=[
+            GeneratedData("", "", "2026-12-04 00:00:00"),
+            GeneratedData("", "", "2026-12-05 12:34:56"),
+        ],
+        autospec=True,
+    )
+    recipe = Recipe.model_validate(minimal)
+    first = json.loads(exporter.get_recipe_as_json_string(recipe))
+    second = json.loads(exporter.get_recipe_as_json_string(recipe))
+    assert first["created"] != second["created"]
+    assert first["hash"] == second["hash"]

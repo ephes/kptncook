@@ -17,7 +17,7 @@ import uuid
 import tempfile
 from contextlib import suppress
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 import httpx
@@ -76,19 +76,17 @@ def _content_hash(document: dict[str, Any]) -> str:
     content = {
         key: value
         for key, value in document.items()
-        if key not in ("hash", "photo_data", "photos")
+        # created is the export time, not recipe content.
+        if key not in ("hash", "created", "photo_data", "photos")
     }
     return _sha256_upper(json.dumps(content, sort_keys=True).encode("utf-8"))
 
 
 class GeneratedData:
-    def __init__(
-        self, cover_filename: str | None, cover_img: str | None, dtnow: str, hash_: str
-    ):
+    def __init__(self, cover_filename: str | None, cover_img: str | None, dtnow: str):
         self.cover_filename = cover_filename
         self.cover_img = cover_img
         self.dtnow = dtnow
-        self.hash = hash_
 
 
 class PaprikaExporter:
@@ -180,7 +178,7 @@ class PaprikaExporter:
             recipe=recipe, budget=budget
         )
         dtnow = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        return GeneratedData(cover_filename, cover_img, dtnow, "")
+        return GeneratedData(cover_filename, cover_img, dtnow)
 
     def get_recipe_as_json_string(
         self, recipe: Recipe, *, budget: ExportBudget | None = None
@@ -195,21 +193,7 @@ class PaprikaExporter:
             base64.b64decode(generated.cover_img) if generated.cover_img else b""
         )
         photo_hash = _sha256_upper(photo_bytes) if photo_bytes else ""
-        # Paprika shrinks photo_data to a thumbnail on import; it keeps full
-        # resolution only for images listed in photos (see photo_large).
-        large_name = f"{paprika_uid(recipe.id.oid, 'large')}.jpg"
-        photos = (
-            [
-                {
-                    "name": "1",
-                    "filename": large_name,
-                    "hash": photo_hash,
-                    "data": generated.cover_img,
-                }
-            ]
-            if photo_bytes
-            else []
-        )
+        photo_suffix = PurePath(generated.cover_filename or "").suffix.lower() or ".jpg"
         document = {
             "uid": paprika_uid(recipe.id.oid),
             "name": localized_fallback(
@@ -242,8 +226,8 @@ class PaprikaExporter:
             # Paprika 4 rejects a photo whose photo_hash is not the uppercase
             # SHA-256 of the image bytes; photo names are UUID-based like its own.
             "photo_hash": photo_hash,
-            "photos": photos,
-            "photo": f"{paprika_uid(recipe.id.oid, 'cover')}.jpg"
+            "photos": [],
+            "photo": f"{paprika_uid(recipe.id.oid, 'cover')}{photo_suffix}"
             if photo_bytes
             else "",
             "nutritional_info": "".join(
@@ -251,7 +235,7 @@ class PaprikaExporter:
                 for nutrient, amount in recipe.recipe_nutrition
             ),
             "photo_data": generated.cover_img or "",
-            "photo_large": large_name if photo_bytes else None,
+            "photo_large": None,
             "categories": ["Kptncook"],
         }
         document["hash"] = _content_hash(document)

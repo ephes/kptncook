@@ -30,7 +30,7 @@ def test_missing_timers_preserve_positions_and_punctuation(
     monkeypatch.setattr(
         PaprikaExporter,
         "get_generated_data",
-        lambda *a, **kw: GeneratedData(None, None, "synthetic", "synthetic"),
+        lambda *a, **kw: GeneratedData(None, None, "synthetic"),
     )
     # Rendered targets get a code span so the marker is not swallowed as HTML.
     marker = "<timer>" if kind == "paprika" else "`<timer>`"

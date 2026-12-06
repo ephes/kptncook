@@ -103,7 +103,7 @@ def test_grouped_reference_fidelity_across_archive_and_file_exports(
     monkeypatch.setattr(
         PaprikaExporter,
         "get_generated_data",
-        lambda *args, **kwargs: GeneratedData(None, None, "2026-11-15", "synthetic"),
+        lambda *args, **kwargs: GeneratedData(None, None, "2026-11-15"),
     )
     recipe = grouped_reference_recipe
     recipe.fixed_portion_count = servings

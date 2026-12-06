@@ -80,7 +80,7 @@ def test_configured_language_across_exporters(minimal, monkeypatch, lang):
     monkeypatch.setattr(
         PaprikaExporter,
         "get_generated_data",
-        lambda *a, **kw: GeneratedData(None, None, "synthetic", "synthetic"),
+        lambda *a, **kw: GeneratedData(None, None, "synthetic"),
     )
     paprika = json.loads(PaprikaExporter().get_recipe_as_json_string(recipe))
     assert paprika["name"] == f"{lang} title"

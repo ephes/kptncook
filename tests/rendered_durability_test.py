@@ -58,7 +58,7 @@ def test_source_tags_remain_literal_at_payload_boundary(minimal, monkeypatch, ki
         monkeypatch.setattr(
             PaprikaExporter,
             "get_generated_data",
-            lambda *a, **kw: GeneratedData(None, None, "synthetic", "synthetic"),
+            lambda *a, **kw: GeneratedData(None, None, "synthetic"),
         )
         payload = json.loads(PaprikaExporter().get_recipe_as_json_string(recipe))[
             "directions"

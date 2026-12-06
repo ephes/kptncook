@@ -58,7 +58,7 @@ def offline_exports(monkeypatch, tmp_path):
     monkeypatch.setattr(
         PaprikaExporter,
         "get_generated_data",
-        lambda *a, **kw: GeneratedData(None, None, "2026-11-07", "synthetic"),
+        lambda *a, **kw: GeneratedData(None, None, "2026-11-07"),
     )
     monkeypatch.setattr(
         workflows,

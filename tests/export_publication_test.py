@@ -314,9 +314,7 @@ def test_paprika_releases_each_serialized_recipe(minimal, tmp_path, monkeypatch)
     monkeypatch.setattr(
         exporter,
         "get_generated_data",
-        lambda recipe, **kw: GeneratedData(
-            "cover.jpg", photo, "2026-01-01", "synthetic"
-        ),
+        lambda recipe, **kw: GeneratedData("cover.jpg", photo, "2026-01-01"),
     )
 
     class TrackedJSON(str):

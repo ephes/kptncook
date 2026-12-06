@@ -27,7 +27,7 @@ def test_invalid_stored_identity_refused_before_any_export_write(
     monkeypatch.setattr(
         PaprikaExporter,
         "get_generated_data",
-        lambda *a, **kw: GeneratedData(None, None, "synthetic", "synthetic"),
+        lambda *a, **kw: GeneratedData(None, None, "synthetic"),
     )
     first = copy.deepcopy(minimal)
     first.update(_id={"$oid": "valid-opaque"}, steps=[], imageList=[])

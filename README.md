@@ -712,8 +712,13 @@ after archive replacement reports uncertain durability and retains visible files
 Paprika preserves quotes, backslashes, whitespace and Unicode in recipe text.
 All three local exporters preflight every recipe ID before writing any output:
 IDs must be portable single filename components of at most 128 bytes (no slash,
-backslash, NUL, dot segments, reserved names or overlong components). Valid opaque
-IDs remain unchanged in recipe content; IDs do not need to be 24-digit OIDs.
+backslash, NUL, dot segments, reserved names or overlong components). IDs do not
+need to be 24-digit OIDs. Tandoor and Markdown keep valid opaque IDs unchanged in
+recipe content. Paprika 4 only accepts UUIDs as recipe `uid`, so the Paprika
+export derives a stable uppercase UUID (UUIDv5) from the ID; the archive member
+name `recipe_<id>.paprikarecipe` keeps the original ID. Because the `uid` is
+stable, importing a later export into Paprika replaces the recipe there,
+including edits made in Paprika.
 An unsafe ID refuses the batch before downloads or file creation. This check
 covers ID components; other filesystem failures remain subject to the existing
 export error behavior.
