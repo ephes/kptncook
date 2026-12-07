@@ -6,6 +6,17 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Make Paprika exports importable by Paprika 4, which refused them as an
+  invalid file: recipe `uid`s are now stable uppercase UUIDs derived from the
+  KptnCook ID, `photo_hash` is the uppercase SHA-256 of the cover image bytes,
+  photo names are UUID-based, and the recipe `hash` is computed from the
+  content (excluding the export time in `created`). `description` and
+  `total_time` are now included as empty strings, and `image_url` is an empty
+  string instead of `null`; `photo_large` stays `null`.
+  Migration: recipes imported into Paprika from earlier kptncook exports carry
+  the old OID-based `uid`, so they appear once more as duplicates when a new
+  export is imported. From then on, re-importing an export replaces the recipe
+  in Paprika with the same `uid`, including edits made in Paprika.
 - Stage, link and sync exports in the same open directory. Report destination
   movement after linking and preserve the export in the original directory.
   A platform without directory-relative linking reports that, not missing

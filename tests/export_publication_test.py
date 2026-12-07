@@ -25,7 +25,7 @@ from kptncook.exporter_utils import (
 from kptncook.http_errors import UserFacingError
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.models import Recipe
-from kptncook.paprika import GeneratedData, PaprikaExporter
+from kptncook.paprika import GeneratedData, PaprikaExporter, paprika_uid
 
 
 def test_archive_name_absent_during_copy(tmp_path, monkeypatch):
@@ -314,9 +314,7 @@ def test_paprika_releases_each_serialized_recipe(minimal, tmp_path, monkeypatch)
     monkeypatch.setattr(
         exporter,
         "get_generated_data",
-        lambda recipe, **kw: GeneratedData(
-            "cover.jpg", photo, "2026-01-01", "synthetic"
-        ),
+        lambda recipe, **kw: GeneratedData("cover.jpg", photo, "2026-01-01"),
     )
 
     class TrackedJSON(str):
@@ -342,7 +340,7 @@ def test_paprika_releases_each_serialized_recipe(minimal, tmp_path, monkeypatch)
             data = json.loads(
                 gzip.decompress(archive.read(f"recipe_{recipe.id.oid}.paprikarecipe"))
             )
-            assert data["uid"] == recipe.id.oid
+            assert data["uid"] == paprika_uid(recipe.id.oid)
             assert data["photo_data"] == photo
             assert data["name"] == "Minimal Recipe"
 

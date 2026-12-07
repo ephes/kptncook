@@ -12,7 +12,7 @@ from kptncook.config import get_settings
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.http_errors import UserFacingError
 from kptncook.models import Recipe
-from kptncook.paprika import GeneratedData, PaprikaExporter
+from kptncook.paprika import GeneratedData, PaprikaExporter, paprika_uid
 from kptncook.tandoor import TandoorExporter
 
 
@@ -27,7 +27,7 @@ def test_invalid_stored_identity_refused_before_any_export_write(
     monkeypatch.setattr(
         PaprikaExporter,
         "get_generated_data",
-        lambda *a, **kw: GeneratedData(None, None, "synthetic", "synthetic"),
+        lambda *a, **kw: GeneratedData(None, None, "synthetic"),
     )
     first = copy.deepcopy(minimal)
     first.update(_id={"$oid": "valid-opaque"}, steps=[], imageList=[])
@@ -87,12 +87,15 @@ def test_paprika_optional_cover_keeps_every_text_recipe(
             for name in archive.namelist()
         ]
     by_id = {row["uid"]: row for row in rows}
-    assert by_id["opaque-first"]["name"] == "Synthetic first"
-    assert by_id["opaque-second"]["name"] == "Synthetic second"
-    assert bool(by_id["opaque-first"]["photo_data"]) == (mode == "valid")
-    assert by_id["opaque-first"]["photo"] == ("cover.jpg" if mode == "valid" else "")
-    assert by_id["opaque-second"]["photo_data"] == ""
-    assert by_id["opaque-second"]["photo"] == ""
+    first_uid = paprika_uid("opaque-first")
+    second_uid = paprika_uid("opaque-second")
+    assert by_id[first_uid]["name"] == "Synthetic first"
+    assert by_id[second_uid]["name"] == "Synthetic second"
+    assert bool(by_id[first_uid]["photo_data"]) == (mode == "valid")
+    expected_photo = f"{paprika_uid('opaque-first', 'cover')}.jpg"
+    assert by_id[first_uid]["photo"] == (expected_photo if mode == "valid" else "")
+    assert by_id[second_uid]["photo_data"] == ""
+    assert by_id[second_uid]["photo"] == ""
     assert len(requests) == (1 if mode in {"404", "valid"} else 0)
     assert list(scratch.iterdir()) == []
 
