@@ -724,6 +724,14 @@ covers ID components; other filesystem failures remain subject to the existing
 export error behavior.
 Absent or ambiguous Paprika covers are optional, like failed downloads: every
 recipe's text remains in the archive with empty photo fields.
+Paprika shrinks the embedded cover (`photo_data`) to a thumbnail on import and
+keeps full resolution only for images in `photos`/`photo_large`.
+`kptncook export-recipes-to-paprika --full-size-photos` embeds the cover there
+as well, so Paprika keeps the full image. Each cover is then written twice,
+which doubles the image output counted against the batch output allowance:
+fewer recipes fit into one export (roughly half with typical covers).
+Photo names keep the cover's `.jpg`, `.jpeg`, `.png`, `.webp` or `.gif`
+suffix; any other or missing suffix becomes `.jpg`.
 Its temporary archive files are removed on success and failure; only the final
 export persists. Export errors are reported instead of silently omitting recipes.
 

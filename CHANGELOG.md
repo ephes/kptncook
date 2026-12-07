@@ -1,6 +1,13 @@
 Unreleased
 ==========
 
+### Features
+- `export-recipes-to-paprika --full-size-photos` also embeds each cover in
+  `photos`/`photo_large`, as Paprika's own exports do, so Paprika keeps the
+  full-resolution image instead of only a thumbnail. Opt-in because it doubles
+  the image output counted against the batch output allowance, so roughly half
+  as many recipes fit into one export.
+
 ### Security
 - Update the notebook Mistune lock to 3.3.4 for CVE-2026-97698 and
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
@@ -17,6 +24,9 @@ Unreleased
   the old OID-based `uid`, so they appear once more as duplicates when a new
   export is imported. From then on, re-importing an export replaces the recipe
   in Paprika with the same `uid`, including edits made in Paprika.
+- Paprika photo names keep only known image suffixes (`.jpg`, `.jpeg`, `.png`,
+  `.webp`, `.gif`) and fall back to `.jpg` otherwise, so a cover name ending
+  in a lone dot no longer yields a name and hash that differ by Python version.
 - Stage, link and sync exports in the same open directory. Report destination
   movement after linking and preserve the export in the original directory.
   A platform without directory-relative linking reports that, not missing

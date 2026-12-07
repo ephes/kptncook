@@ -562,11 +562,22 @@ OptionalId = Optional[str]
 
 
 @app.command(name="export-recipes-to-paprika")
-def export_recipes_to_paprika(_id: OptionalId = typer.Argument(None)):
+def export_recipes_to_paprika(
+    _id: OptionalId = typer.Argument(None),
+    full_size_photos: bool = typer.Option(
+        False,
+        "--full-size-photos",
+        help=(
+            "Also embed each cover at full resolution. Paprika otherwise keeps "
+            "only a thumbnail. Doubles the image data, so fewer recipes fit "
+            "into one export."
+        ),
+    ),
+):
     """
     Export one recipe or all recipes to Paprika app.
     """
-    result = _run_or_exit(export_recipes_to_paprika_workflow, _id)
+    result = _run_or_exit(export_recipes_to_paprika_workflow, _id, full_size_photos)
     _print_repository_warnings(result.invalid_repository_entries)
     rprint(
         "\n The data was exported to '%s'. Open the export file with the Paprika App.\n"
