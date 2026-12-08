@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
-from typing import NoReturn, Optional, ParamSpec, TypeVar
+from typing import Annotated, NoReturn, Optional, ParamSpec, TypeVar
 
 import click
 import httpx
@@ -564,15 +564,19 @@ OptionalId = Optional[str]
 @app.command(name="export-recipes-to-paprika")
 def export_recipes_to_paprika(
     _id: OptionalId = typer.Argument(None),
-    full_size_photos: bool = typer.Option(
-        False,
-        "--full-size-photos",
-        help=(
-            "Also embed each cover at full resolution. Paprika otherwise keeps "
-            "only a thumbnail. Doubles the image data, so fewer recipes fit "
-            "into one export."
+    # Annotated keeps the Python default False: this function is re-exported
+    # from kptncook, and a typer.Option default object would be truthy there.
+    full_size_photos: Annotated[
+        bool,
+        typer.Option(
+            "--full-size-photos",
+            help=(
+                "Also embed each cover at full resolution. Paprika otherwise keeps "
+                "only a thumbnail. Doubles the image data, so fewer recipes fit "
+                "into one export."
+            ),
         ),
-    ),
+    ] = False,
 ):
     """
     Export one recipe or all recipes to Paprika app.

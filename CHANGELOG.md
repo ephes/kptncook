@@ -19,7 +19,8 @@ Unreleased
   photo names are UUID-based, and the recipe `hash` is computed from the
   content (excluding the export time in `created`). `description` and
   `total_time` are now included as empty strings, and `image_url` is an empty
-  string instead of `null`; `photo_large` stays `null`.
+  string instead of `null`; `photo_large` stays `null` unless
+  `--full-size-photos` is given.
   Migration: recipes imported into Paprika from earlier kptncook exports carry
   the old OID-based `uid`, so they appear once more as duplicates when a new
   export is imported. From then on, re-importing an export replaces the recipe

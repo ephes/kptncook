@@ -320,6 +320,20 @@ def test_paprika_full_size_photos_flag_reaches_workflow(mocker):
     workflow.assert_called_once_with(None, True)
 
 
+def test_paprika_python_call_does_not_opt_in_to_full_size_photos(mocker):
+    # The command is re-exported from kptncook; calling it directly must keep
+    # the default export instead of a truthy typer.Option default.
+    import kptncook
+
+    workflow = mocker.patch.object(
+        cli,
+        "export_recipes_to_paprika_workflow",
+        return_value=PaprikaExportResult("synthetic.paprikarecipes", []),
+    )
+    kptncook.export_recipes_to_paprika("000000000000000000000001")
+    workflow.assert_called_once_with("000000000000000000000001", False)
+
+
 @pytest.mark.parametrize("format_name", EXPORT_FORMATS)
 @pytest.mark.parametrize("recipe_id", [None, "000000000000000000000001"])
 def test_export_dispatch_and_output(mocker, format_name, recipe_id):
