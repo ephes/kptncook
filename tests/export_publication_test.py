@@ -5,6 +5,7 @@ import gc
 import gzip
 import json
 import os
+import shutil
 import stat
 import tempfile
 import weakref
@@ -26,6 +27,7 @@ from kptncook.http_errors import UserFacingError
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.models import Recipe
 from kptncook.paprika import GeneratedData, PaprikaExporter, paprika_uid
+from kptncook.tandoor import TandoorExporter
 
 
 def test_archive_name_absent_during_copy(tmp_path, monkeypatch):
@@ -148,21 +150,240 @@ def test_export_syncs_original_directory_after_destination_moves(
     assert source.read_bytes() == b"complete export"
 
 
-def test_export_reports_missing_directory_relative_link(tmp_path, monkeypatch):
+@pytest.fixture
+def without_dir_fd(monkeypatch):
+    """Simulate Windows: no directory-relative operations are available."""
+    monkeypatch.setattr(os, "supports_dir_fd", frozenset(), raising=True)
+    # shutil picks its rmtree at import; Windows uses the path-based one.
+    monkeypatch.setattr(shutil, "_use_fd_functions", False, raising=True)
+    if hasattr(shutil, "_rmtree_impl"):  # Python 3.12+
+        monkeypatch.setattr(shutil, "_rmtree_impl", shutil._rmtree_unsafe)
+    for name in ("open", "stat", "unlink", "link"):
+        function = getattr(os, name)
+
+        def refuse_dir_fd(*args, _function=function, _name=name, **kwargs):
+            if {"dir_fd", "src_dir_fd", "dst_dir_fd"} & kwargs.keys():
+                raise NotImplementedError(
+                    f"{_name}: dir_fd unavailable on this platform"
+                )
+            return _function(*args, **kwargs)
+
+        monkeypatch.setattr(os, name, refuse_dir_fd)
+
+
+@pytest.mark.parametrize(
+    "missing", [frozenset({os.link}), frozenset(os.supports_dir_fd)]
+)
+def test_export_publishes_without_directory_relative_operations(
+    tmp_path, monkeypatch, missing
+):
     source = tmp_path / "source.bin"
     source.write_bytes(b"complete synthetic archive")
     out = tmp_path / "out"
     out.mkdir()
-    monkeypatch.setattr(
-        os, "supports_dir_fd", os.supports_dir_fd - {os.link}, raising=True
-    )
+    monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd - missing)
 
-    with pytest.raises(UserFacingError, match="directory-relative") as exc_info:
+    target = move_to_free_target(source, out, "name", ".zip")
+
+    assert target == out / "name.zip"
+    assert target.read_bytes() == b"complete synthetic archive"
+    assert list(out.iterdir()) == [target]  # no staging leftover
+    # The caller's temporary directory removes the source, not the fallback.
+    assert source.read_bytes() == b"complete synthetic archive"
+
+
+def test_path_fallback_never_overwrites_existing_exports(tmp_path, without_dir_fd):
+    out = tmp_path / "out"
+    out.mkdir()
+    existing = out / "name.zip"
+    existing.write_bytes(b"existing export")
+    targets = []
+    for content in (b"first", b"second"):
+        source = tmp_path / "source.bin"
+        source.write_bytes(content)
+        targets.append(move_to_free_target(source, out, "name", ".zip", "rid"))
+
+    assert targets == [out / "name-rid.zip", out / "name-rid-2.zip"]
+    assert existing.read_bytes() == b"existing export"
+    assert [t.read_bytes() for t in targets] == [b"first", b"second"]
+    assert set(out.iterdir()) == {existing, *targets}
+
+
+def test_path_fallback_stages_exclusively(tmp_path, monkeypatch, without_dir_fd):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"complete synthetic archive")
+    out = tmp_path / "out"
+    out.mkdir()
+    staged = out / ".kptncook-taken.tmp"
+    staged.write_bytes(b"foreign file")
+    monkeypatch.setattr(exporter_utils.secrets, "token_hex", lambda n: "taken")
+
+    with pytest.raises(FileExistsError):
         move_to_free_target(source, out, "name", ".zip")
 
-    assert "hard links" not in str(exc_info.value)
-    assert list(out.iterdir()) == []
+    assert list(out.iterdir()) == [staged]
+    assert staged.read_bytes() == b"foreign file"
     assert source.exists()
+
+
+@pytest.mark.parametrize("outcome", ["linked", "competing", "unreadable"])
+def test_path_fallback_reconciles_ambiguous_link(
+    tmp_path, monkeypatch, without_dir_fd, outcome
+):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"complete export")
+    out = tmp_path / "out"
+    out.mkdir()
+    target = out / "name.zip"
+    link, lstat = os.link, Path.lstat
+
+    def lose_link_reply(src, dst, **kwargs):
+        if outcome == "competing":
+            Path(dst).write_bytes(b"unrelated export")
+        else:
+            link(src, dst, **kwargs)
+        raise OSError(errno.EIO, "synthetic link error")
+
+    def inspect(path):
+        if path == target and outcome == "unreadable":
+            raise OSError(errno.EIO, "synthetic stat error")
+        return lstat(path)
+
+    monkeypatch.setattr(os, "link", lose_link_reply)
+    monkeypatch.setattr(Path, "lstat", inspect)
+
+    if outcome == "linked":
+        assert move_to_free_target(source, out, "name", ".zip") == target
+        assert target.read_bytes() == b"complete export"
+    elif outcome == "competing":
+        with pytest.raises(UserFacingError, match="synthetic link error"):
+            move_to_free_target(source, out, "name", ".zip")
+        assert target.read_bytes() == b"unrelated export"
+    else:
+        with pytest.raises(ExportPublicationUncertain) as caught:
+            move_to_free_target(source, out, "name", ".zip")
+        assert not caught.value.publication_confirmed
+        assert caught.value.target == target
+    assert not list(out.glob(".kptncook-*"))
+
+
+def test_path_fallback_reports_directory_sync_failure(
+    tmp_path, monkeypatch, without_dir_fd
+):
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"complete export")
+    out = tmp_path / "out"
+    out.mkdir()
+    synced = []
+
+    def fail_sync(directory):
+        synced.append(directory)
+        raise OSError(errno.EIO, "synthetic directory sync error")
+
+    monkeypatch.setattr(exporter_utils, "fsync_directory", fail_sync)
+
+    with pytest.raises(ExportPublicationUncertain, match="durability is uncertain"):
+        move_to_free_target(source, out, "name", ".zip")
+
+    assert synced == [out]
+    assert list(out.iterdir()) == [out / "name.zip"]  # visible export preserved
+    assert (out / "name.zip").read_bytes() == b"complete export"
+
+
+def test_path_fallback_leaves_source_to_caller(tmp_path, monkeypatch, without_dir_fd):
+    """Without dir_fd the source is never deleted by path, even after a rewrite."""
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"original export")
+    out = tmp_path / "out"
+    out.mkdir()
+    link, unlink = os.link, os.unlink
+    removed = []
+
+    def rewrite_source(src, dst, **kwargs):
+        link(src, dst, **kwargs)
+        before = source.lstat()
+        with open(source, "r+b") as rewritten:
+            rewritten.write(b"next     export")  # same size
+        os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    def record_unlink(path, *args, **kwargs):
+        removed.append(Path(path))
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "link", rewrite_source)
+    monkeypatch.setattr(os, "unlink", record_unlink)
+    monkeypatch.setattr(Path, "unlink", lambda self, **kw: record_unlink(self))
+
+    target = move_to_free_target(source, out, "name", ".zip")
+
+    assert target.read_bytes() == b"original export"
+    assert source.read_bytes() == b"next     export"
+    assert source not in removed
+    assert list(out.iterdir()) == [target]
+
+
+def test_tandoor_exports_without_directory_relative_operations(
+    minimal, tmp_path, monkeypatch, without_dir_fd
+):
+    out = tmp_path / "out"
+    out.mkdir()
+    scratch_root = tmp_path / "scratch"
+    scratch_root.mkdir()
+    monkeypatch.chdir(out)
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch_root))
+    exporter = TandoorExporter()
+    monkeypatch.setattr(exporter, "get_cover_image_bytes", lambda recipe, **kw: None)
+
+    filename = exporter.export_recipe(Recipe.model_validate(minimal))
+
+    assert list(out.iterdir()) == [out / filename]
+    with zipfile.ZipFile(filename) as archive:
+        assert archive.namelist() == ["recipe.json"]
+    assert list(scratch_root.iterdir()) == []  # scratch removed the source
+
+
+def test_paprika_exports_without_directory_relative_operations(
+    minimal, tmp_path, monkeypatch, without_dir_fd
+):
+    out = tmp_path / "out"
+    out.mkdir()
+    scratch_root = tmp_path / "scratch"
+    scratch_root.mkdir()
+    monkeypatch.chdir(out)
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch_root))
+    recipe = Recipe.model_validate(minimal)
+    exporter = PaprikaExporter()
+    monkeypatch.setattr(
+        exporter,
+        "get_generated_data",
+        lambda recipe, **kw: GeneratedData("cover.jpg", "c3ludGhldGlj", "2026-01-01"),
+    )
+
+    filename = exporter.export([recipe])
+
+    assert list(out.iterdir()) == [out / filename]
+    with zipfile.ZipFile(filename) as archive:
+        assert archive.namelist() == [f"recipe_{recipe.id.oid}.paprikarecipe"]
+    assert list(scratch_root.iterdir()) == []  # scratch removed the source
+
+
+def test_markdown_exports_without_directory_relative_operations(
+    minimal, monkeypatch, without_dir_fd
+):
+    monkeypatch.setattr(
+        "kptncook.markdown_exporter.download_image",
+        lambda *a, **kw: b"\xff\xd8\xffsynthetic",
+    )
+    out = get_settings().root / "export_md"
+
+    [note] = MarkdownExporter().export([Recipe.model_validate(minimal)])
+
+    assert note.parent == out
+    assets = list((out / "assets").iterdir())
+    assert len(assets) == 1
+    assert f"assets/{assets[0].name}" in note.read_text(encoding="utf-8")
+    # Staging files and the scratch directory holding both sources are gone.
+    assert not list(out.glob(".kptncook-*"))
 
 
 @pytest.mark.parametrize("with_budget", [False, True])

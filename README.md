@@ -632,19 +632,24 @@ for newly created Markdown export/assets directories are synced before use;
 each final export directory is synced after its file is linked. Unsupported
 directory-sync operations retain the portability fallback; real I/O errors are
 reported. Sibling staging, linking and cleanup use one open destination
-directory, and sync uses that same descriptor. This publication path requires
-directory-relative file operations. The destination filesystem must support
+directory, and sync uses that same descriptor. Platforms without
+directory-relative file operations (Windows) stage, link, sync and clean up
+by path in the destination directory instead; staging stays exclusive and
+linking never replaces an existing file, but a destination moved during
+publication is not detected there. The destination filesystem must support
 hard links (FAT/exFAT and some network mounts do not); otherwise export stops
 with an error naming the directory and publishes no partial final file.
 If a link reports an error after installing the export's staging inode at the
 final name, the export verifies the link and proceeds with directory sync.
 When the final name cannot be inspected, the export reports that publication
 could not be confirmed and retains any assets the note may reference.
-If the destination path moves or refers to a replacement directory after
-linking, the export reports the movement and the linked filename in the
-original directory. The replacement directory is left alone. Batch receipts
-list the requested path under `uncertain_paths` so it can be checked before
-retrying.
+With directory-relative publication, if the destination path moves or refers
+to a replacement directory after linking, the export reports the movement and
+the linked filename in the original directory. The replacement directory is
+left alone. Batch receipts list the requested path under `uncertain_paths` so
+it can be checked before retrying. With path-based publication the export
+source is left in place; the exporter's temporary directory that holds it is
+removed afterwards.
 Failures before note publication remove attempt-owned assets when safe and sync
 the asset directory after removal. If either operation raises an I/O error,
 the export attempts to log uncertain asset cleanup and reports the original note

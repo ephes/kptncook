@@ -6,6 +6,16 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Keep Paprika, Tandoor and Markdown file exports working on Windows. The
+  unreleased same-directory publication below refused every export there with
+  "Export publication requires directory-relative file operations." Platforms
+  without directory-relative file operations now
+  stage, link and sync the export by path in the destination directory,
+  still staging exclusively and never overwriting an existing file
+  ([#93](https://github.com/ephes/kptncook/issues/93)). Destination movement
+  is detected only with directory-relative publication. Path-based
+  publication leaves the export source in place; the exporters' own temporary
+  directory, which already holds it, removes it afterwards.
 - Make Paprika exports importable by Paprika 4, which refused them as an
   invalid file: recipe `uid`s are now stable uppercase UUIDs derived from the
   KptnCook ID, `photo_hash` is the uppercase SHA-256 of the cover image bytes,
@@ -17,10 +27,9 @@ Unreleased
   the old OID-based `uid`, so they appear once more as duplicates when a new
   export is imported. From then on, re-importing an export replaces the recipe
   in Paprika with the same `uid`, including edits made in Paprika.
-- Stage, link and sync exports in the same open directory. Report destination
-  movement after linking and preserve the export in the original directory.
-  A platform without directory-relative linking reports that, not missing
-  hard-link support.
+- Stage, link and sync exports in the same open directory where the platform
+  supports directory-relative file operations. Report destination movement
+  after linking and preserve the export in the original directory.
 - Abort export publication if the source changes during the copy and preserve
   a source replacement encountered during post-publication cleanup.
 - Preserve the previous recovery backup when a save batch matches the current
