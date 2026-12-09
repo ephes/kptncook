@@ -214,7 +214,7 @@ def _locked_env_path(env_path: Path) -> Iterator[Path]:
             raise OSError("Configuration lock file changed")
         yield target
     finally:
-        lock.release()
+        lock.release_and_log()
 
 
 def scaffold_env_file(env_path: Path = ENV_PATH, *, report_busy: bool = False) -> bool:

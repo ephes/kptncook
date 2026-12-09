@@ -234,3 +234,27 @@ def test_sync_lock_non_contention_failure_is_not_reported_busy(monkeypatch, tmp_
             pytest.fail("Lock body must not run without ownership")
     assert "busy" not in str(exc_info.value)
     assert "Could not acquire the local Mealie sync lock" in str(exc_info.value)
+
+
+def test_sync_lock_release_failure_reaches_cleanup_warnings(monkeypatch, tmp_path):
+    from kptncook import filelock
+    from kptncook.config import settings
+
+    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(settings, "mealie_url", "https://mealie.example/api")
+    monkeypatch.setattr(settings, "mealie_api_token", "synthetic")
+
+    def fail(fd):
+        raise OSError("synthetic unlock failure")
+
+    with workflows._mealie_sync_lock() as cleanup_warnings:
+        monkeypatch.setattr(filelock, "_unlock", fail)
+    assert len(cleanup_warnings) == 1
+    assert "lock release failed" in cleanup_warnings[0]
+    monkeypatch.undo()
+    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(settings, "mealie_url", "https://mealie.example/api")
+    monkeypatch.setattr(settings, "mealie_api_token", "synthetic")
+    with workflows._mealie_sync_lock() as cleanup_warnings:
+        pass
+    assert cleanup_warnings == []

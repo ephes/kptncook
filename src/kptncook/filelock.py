@@ -8,6 +8,7 @@ released when it is closed.
 from __future__ import annotations
 
 import errno
+import logging
 import os
 import sys
 import time
@@ -39,6 +40,9 @@ else:
 
     def _unlock(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+_logger = logging.getLogger(__name__)
 
 
 class LockException(Exception):
@@ -115,22 +119,47 @@ class Lock:
                     raise AlreadyLocked()
                 break
         except BaseException:
-            handle.close()
+            # Best effort: the contention, lock failure or interrupt stays the error.
+            with suppress(OSError):
+                handle.close()
             raise
         self.handle = handle
         return handle
 
     def release(self) -> None:
-        """Close the handle, which drops the lock even if the explicit unlock
-        fails; callers' completed work and in-flight errors are never replaced."""
+        """Unlock and close the handle; closing drops the lock even if the
+        explicit unlock fails. An unlock or close failure is raised as
+        ``LockException`` after the handle is closed."""
         handle, self.handle = self.handle, None
-        if handle is not None:
+        if handle is None:
+            return
+        failure: LockException | None = None
+        try:
             try:
-                with suppress(LockException):
-                    unlock(handle)
-            finally:
-                with suppress(OSError):
-                    handle.close()
+                unlock(handle)
+            except LockException as exc:
+                failure = exc
+        finally:
+            # Also on an interrupt during unlock; that interrupt stays the error.
+            try:
+                handle.close()
+            except OSError as exc:
+                if failure is None:
+                    failure = LockException()
+                    failure.__cause__ = exc
+        if failure is not None:
+            raise failure
+
+    def release_and_log(self) -> None:
+        """Release without raising: completed work and in-flight errors are
+        never replaced. A release failure is logged as a warning."""
+        try:
+            self.release()
+        except LockException as exc:
+            with suppress(Exception):
+                _logger.warning(
+                    "Lock release failed for %s: %s", self.path, exc.__cause__ or exc
+                )
 
     def __enter__(self) -> IO[str]:
         return self.acquire()
@@ -141,4 +170,4 @@ class Lock:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        self.release()
+        self.release_and_log()

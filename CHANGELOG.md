@@ -8,7 +8,9 @@ Unreleased
 ### Refactoring
 - Replace the `portalocker` dependency with a small standard-library lock helper
   (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows). Lock waits, busy
-  messages and lock-file names are unchanged.
+  messages and lock-file names are unchanged. A failed lock release still
+  closes the lock file; the Mealie sync reports it as its cleanup warning, and
+  other locked operations log a warning and keep their result or error.
 
 ### Fixes
 - Fix the first recipe save in a fresh `KPTNCOOK_HOME` on Windows when

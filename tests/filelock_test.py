@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from kptncook import filelock
@@ -53,9 +55,71 @@ def test_release_closes_handle_when_unlock_fails(tmp_path, monkeypatch):
         raise OSError("synthetic unlock failure")
 
     monkeypatch.setattr(filelock, "_unlock", fail)
-    lock.release()
+    with pytest.raises(filelock.LockException) as excinfo:
+        lock.release()
+    assert isinstance(excinfo.value.__cause__, OSError)
     assert handle.closed
     assert lock.handle is None
+
+
+def test_context_exit_logs_release_failure_and_keeps_completed_work(
+    tmp_path, monkeypatch, caplog
+):
+    def fail(fd):
+        raise OSError("synthetic unlock failure")
+
+    with caplog.at_level("WARNING", logger="kptncook.filelock"):
+        with filelock.Lock(tmp_path / "synthetic.lock", timeout=0) as handle:
+            monkeypatch.setattr(filelock, "_unlock", fail)
+    assert handle.closed
+    assert "synthetic unlock failure" in caplog.text
+
+
+def test_context_exit_keeps_in_flight_error_on_release_failure(tmp_path, monkeypatch):
+    def fail(fd):
+        raise OSError("synthetic unlock failure")
+
+    with pytest.raises(RuntimeError, match="synthetic work failure"):
+        with filelock.Lock(tmp_path / "synthetic.lock", timeout=0):
+            monkeypatch.setattr(filelock, "_unlock", fail)
+            raise RuntimeError("synthetic work failure")
+
+
+def test_acquire_keeps_contention_when_close_fails(tmp_path, monkeypatch):
+    path = tmp_path / "synthetic.lock"
+    holder = filelock.Lock(path, timeout=0)
+    holder.acquire()
+    try:
+        closed = []
+
+        def failing_opener(name, flags):
+            fd = os.open(name, flags, 0o600)
+            closed.append(fd)
+            return fd
+
+        waiter = filelock.Lock(path, timeout=0, opener=failing_opener)
+        real_open = open
+
+        class ClosingFails:
+            def __init__(self, handle):
+                self._handle = handle
+
+            def fileno(self):
+                return self._handle.fileno()
+
+            def close(self):
+                self._handle.close()
+                raise OSError("synthetic close failure")
+
+        monkeypatch.setattr(
+            "builtins.open", lambda *a, **k: ClosingFails(real_open(*a, **k))
+        )
+        with pytest.raises(filelock.AlreadyLocked):
+            waiter.acquire()
+        assert waiter.handle is None
+    finally:
+        monkeypatch.undo()
+        holder.release()
 
 
 def test_lock_won_after_the_deadline_is_dropped(tmp_path, monkeypatch):

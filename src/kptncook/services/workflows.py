@@ -475,7 +475,8 @@ def _mealie_sync_lock() -> Iterator[list[str]]:
         try:
             lock.release()
         except Exception:
-            # Release closes the handle; close again in case the failure skipped it.
+            # Release closes the handle before it raises; close again only in
+            # case an unexpected error skipped that.
             with suppress(Exception):
                 handle.close()
             warning = (
