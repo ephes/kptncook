@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+0.0.43 - 2026-12-09
+===================
+
 ### Features
 - `export-recipes-to-paprika --full-size-photos` also embeds each cover in
   `photos`/`photo_large`, as Paprika's own exports do, so Paprika keeps the
