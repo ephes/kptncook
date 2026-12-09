@@ -12,7 +12,28 @@ Unreleased
 - Update the notebook Mistune lock to 3.3.4 for CVE-2026-97698 and
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
+### Refactoring
+- Replace the `portalocker` dependency with a small standard-library lock helper
+  (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows). Lock waits, busy
+  messages and lock-file names are unchanged. A failed lock release still
+  closes the lock file. The Mealie sync reports it as its cleanup warning;
+  configuration writes and release preparation log a warning and keep their
+  result or error; recipe repository writes raise the unlock failure as before.
+
 ### Fixes
+- Fix the first recipe save in a fresh `KPTNCOOK_HOME` on Windows when
+  opening the drive root for directory sync reports “No such file or directory”
+  ([#93](https://github.com/ephes/kptncook/issues/93)).
+- Keep Paprika, Tandoor and Markdown file exports working on Windows. The
+  unreleased same-directory publication below refused every export there with
+  "Export publication requires directory-relative file operations." Platforms
+  without directory-relative file operations now
+  stage, link and sync the export by path in the destination directory,
+  still staging exclusively and never overwriting an existing file
+  ([#93](https://github.com/ephes/kptncook/issues/93)). Destination movement
+  is detected only with directory-relative publication. Path-based
+  publication leaves the export source in place; the exporters' own temporary
+  directory, which already holds it, removes it afterwards.
 - Make Paprika exports importable by Paprika 4, which refused them as an
   invalid file: recipe `uid`s are now stable uppercase UUIDs derived from the
   KptnCook ID, `photo_hash` is the uppercase SHA-256 of the cover image bytes,
@@ -28,10 +49,9 @@ Unreleased
 - Paprika photo names keep only known image suffixes (`.jpg`, `.jpeg`, `.png`,
   `.webp`, `.gif`) and fall back to `.jpg` otherwise, so a cover name ending
   in a lone dot no longer yields a name and hash that differ by Python version.
-- Stage, link and sync exports in the same open directory. Report destination
-  movement after linking and preserve the export in the original directory.
-  A platform without directory-relative linking reports that, not missing
-  hard-link support.
+- Stage, link and sync exports in the same open directory where the platform
+  supports directory-relative file operations. Report destination movement
+  after linking and preserve the export in the original directory.
 - Abort export publication if the source changes during the copy and preserve
   a source replacement encountered during post-publication cleanup.
 - Preserve the previous recovery backup when a save batch matches the current

@@ -187,9 +187,9 @@ _LINK_UNSUPPORTED_ERRNOS = frozenset(
 )
 
 
-# The publication path calls these functions with ``dir_fd``. Capture them at
-# import so a platform lacking ``linkat`` (``os.link`` without directory-relative
-# support) reports missing directory-relative operations, not missing hard links.
+# The directory-relative publication path calls these functions with ``dir_fd``.
+# Platforms lacking any of them (Windows supports none) use the path-based
+# fallback, which keeps the same exclusive staging and no-clobber linking.
 _DIR_FD_FUNCTIONS = frozenset(
     function
     for function in (os.open, os.stat, os.unlink, getattr(os, "link", None))
@@ -399,7 +399,16 @@ def _open_export_source(path: str, flags: int) -> int:
     return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
 
 
-def _open_export_stage(name: str, directory_fd: int) -> io.BufferedWriter:
+def _open_export_stage(
+    name: str, directory: Path, directory_fd: int | None
+) -> io.BufferedWriter:
+    """Create the staging file exclusively (``O_EXCL``), never reusing a name."""
+    if directory_fd is None:
+        return open(
+            directory / name,
+            "xb",
+            opener=lambda path, flags: os.open(path, flags, 0o600),
+        )
     return open(
         name,
         "xb",
@@ -407,7 +416,41 @@ def _open_export_stage(name: str, directory_fd: int) -> io.BufferedWriter:
     )
 
 
-def _sync_export_directory(target: Path, directory_fd: int) -> None:
+def _link_export(
+    name: str, filename: str, directory: Path, directory_fd: int | None
+) -> None:
+    link = getattr(os, "link", None)
+    if link is None:
+        raise NotImplementedError("os.link is unavailable")
+    if directory_fd is None:
+        # ``link()`` never replaces an existing final name.
+        link(directory / name, directory / filename)
+        return
+    link(
+        name,
+        filename,
+        src_dir_fd=directory_fd,
+        dst_dir_fd=directory_fd,
+        follow_symlinks=False,
+    )
+
+
+def _export_entry_info(
+    filename: str, directory: Path, directory_fd: int | None
+) -> os.stat_result:
+    if directory_fd is None:
+        return (directory / filename).lstat()
+    return os.stat(filename, dir_fd=directory_fd, follow_symlinks=False)
+
+
+def _sync_export_directory(target: Path, directory_fd: int | None) -> None:
+    if directory_fd is None:
+        # Path-based fallback: sync the named directory where supported.
+        try:
+            fsync_directory(target.parent)
+        except BaseException as exc:
+            raise ExportPublicationUncertain(target) from exc
+        return
     sync_error = None
     try:
         fsync_directory(directory_fd)
@@ -449,7 +492,11 @@ def move_to_free_target(
     Display stems are shortened to fit 240 UTF-8 bytes including each suffix
     and extension; identity/counter suffixes remain intact. After a link error,
     the final name is compared with the staged inode before reporting failure.
-    Staging, publication and sync use the same open destination directory.
+    Staging, publication and sync use the same open destination directory
+    where the platform supports directory-relative operations. Elsewhere
+    (Windows) the same steps use paths in ``directory``; staging remains
+    exclusive and linking remains no-clobber, and ``source`` is left for the
+    caller to remove (callers create it in their own temporary directory).
     """
     directory = Path(directory)
     base_suffix = f"-{disambiguator}" if disambiguator else ""
@@ -478,15 +525,15 @@ def move_to_free_target(
         ):
             raise UserFacingError("Export source must be a regular file.")
         source_generation = _export_source_generation(source_info)
-        if not _dir_fd_operations_supported():
-            raise UserFacingError(
-                "Export publication requires directory-relative file operations."
-            )
-        directory_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        directory_fd = (
+            os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            if _dir_fd_operations_supported()
+            else None
+        )
         staging_name = None
         try:
             name = f".kptncook-{secrets.token_hex(16)}.tmp"
-            with _open_export_stage(name, directory_fd) as staged:
+            with _open_export_stage(name, directory, directory_fd) as staged:
                 staging_name = name
                 remaining = source_info.st_size
                 while chunk := src.read(min(64 * 1024, remaining + 1)):
@@ -512,16 +559,7 @@ def move_to_free_target(
                     raise UserFacingError("Export filename must be a single name.")
                 target = directory / filename
                 try:
-                    link = getattr(os, "link", None)
-                    if link is None:
-                        raise NotImplementedError("os.link is unavailable")
-                    link(
-                        name,
-                        filename,
-                        src_dir_fd=directory_fd,
-                        dst_dir_fd=directory_fd,
-                        follow_symlinks=False,
-                    )
+                    _link_export(name, filename, directory, directory_fd)
                 except NotImplementedError as exc:
                     raise _hard_links_unsupported(directory, str(exc)) from exc
                 except OSError as exc:
@@ -530,9 +568,7 @@ def move_to_free_target(
                     try:
                         linked = os.path.samestat(
                             staged_identity,
-                            os.stat(
-                                filename, dir_fd=directory_fd, follow_symlinks=False
-                            ),
+                            _export_entry_info(filename, directory, directory_fd),
                         )
                     except FileNotFoundError:
                         linked = False
@@ -551,21 +587,32 @@ def move_to_free_target(
                             f"Could not publish the export as {target}: {exc.strerror or exc}."
                         ) from exc
                 _sync_export_directory(target, directory_fd)
-                # Publication succeeded. Cleanup errors must not make callers undo
-                # assets referenced by an already published Markdown note.
-                try:
-                    if _export_source_generation(source.lstat()) == source_generation:
-                        source.unlink()
-                except OSError:
-                    with suppress(Exception):
-                        logger.warning(
-                            "Export published; could not remove staging source"
-                        )
+                # Without directory-relative operations (Windows) the source is
+                # left in place: callers create it in their own temporary
+                # directory, which removes it. Path checks there cannot rule out
+                # a concurrent rewrite before deletion.
+                if directory_fd is not None:
+                    # Publication succeeded. Cleanup errors must not make callers
+                    # undo assets referenced by an already published Markdown note.
+                    try:
+                        if (
+                            _export_source_generation(source.lstat())
+                            == source_generation
+                        ):
+                            source.unlink()
+                    except OSError:
+                        with suppress(Exception):
+                            logger.warning(
+                                "Export published; could not remove staging source"
+                            )
                 return target
         finally:
             try:
                 if staging_name is not None:
-                    os.unlink(staging_name, dir_fd=directory_fd)
+                    if directory_fd is None:
+                        os.unlink(directory / staging_name)
+                    else:
+                        os.unlink(staging_name, dir_fd=directory_fd)
             except FileNotFoundError:
                 pass
             except OSError:
@@ -573,7 +620,8 @@ def move_to_free_target(
                 with suppress(Exception):
                     logger.warning("Could not remove export staging file")
             finally:
-                close_directory_descriptor(directory_fd)
+                if directory_fd is not None:
+                    close_directory_descriptor(directory_fd)
     raise UserFacingError(
         f"Export filename collision limit reached in {directory}. "
         "Move existing exports or choose a different export location before retrying."

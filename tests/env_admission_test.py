@@ -31,7 +31,7 @@ def test_config_lock_refuses_unsafe_file(tmp_path, kind):
 
 def test_config_lock_refuses_replaced_named_inode(tmp_path, monkeypatch):
     import threading
-    import portalocker
+    from kptncook import filelock
 
     config = tmp_path / ".env"
     config.write_text("KEEP=synthetic\n")
@@ -53,7 +53,7 @@ def test_config_lock_refuses_replaced_named_inode(tmp_path, monkeypatch):
         except OSError as exc:
             errors.append(exc)
 
-    with portalocker.Lock(lock, timeout=0):
+    with filelock.Lock(lock, timeout=0):
         monkeypatch.setattr(env.os, "open", observe)
         waiter = threading.Thread(target=update, daemon=True)
         waiter.start()
@@ -152,8 +152,8 @@ def test_config_lock_wait_is_bounded_and_retry_succeeds(tmp_path):
             sys.executable,
             "-u",
             "-c",
-            "import portalocker, sys; "
-            "lock = portalocker.Lock(sys.argv[1], timeout=0); lock.acquire(); "
+            "import sys; from kptncook import filelock; "
+            "lock = filelock.Lock(sys.argv[1], timeout=0); lock.acquire(); "
             "print('ready'); sys.stdin.readline(); lock.release()",
             str(tmp_path / "..env.lock"),
         ],
@@ -194,7 +194,7 @@ def test_config_lock_wait_is_bounded_and_retry_succeeds(tmp_path):
 
 def test_config_lock_interruption_closes_waiting_descriptor(tmp_path, monkeypatch):
     import time
-    import portalocker
+    from kptncook import filelock
 
     config = tmp_path / ".env"
     config.write_text("KEEP=synthetic\n")
@@ -211,7 +211,7 @@ def test_config_lock_interruption_closes_waiting_descriptor(tmp_path, monkeypatc
     def interrupt(_):
         raise KeyboardInterrupt
 
-    with portalocker.Lock(lock, timeout=0):
+    with filelock.Lock(lock, timeout=0):
         monkeypatch.setattr(env.os, "open", observe)
         monkeypatch.setattr(time, "sleep", interrupt)
         with pytest.raises(KeyboardInterrupt):

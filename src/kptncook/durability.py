@@ -15,9 +15,11 @@ def fsync_directory(directory: Path | int, *, skip_unreadable: bool = False) -> 
     """Sync directory entries where supported; propagate genuine I/O failures.
 
     An open descriptor is synced directly and remains owned by the caller.
-    ``skip_unreadable`` tolerates permission errors when opening the directory.
-    Use it only for pre-existing ancestors (for example a mode 0711 home
-    directory) whose links this tool did not create; sync errors still raise.
+    ``skip_unreadable`` tolerates permission errors when opening the directory,
+    and on Windows also ENOENT when opening a drive or UNC root, which Windows
+    can report for an existing root. Use it only for pre-existing ancestors
+    (for example a mode 0711 home directory or a resolved drive root) whose
+    links this tool did not create; sync errors still raise.
     """
     if isinstance(directory, int):
         _sync_directory_descriptor(directory)
@@ -26,6 +28,14 @@ def fsync_directory(directory: Path | int, *, skip_unreadable: bool = False) -> 
         fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     except OSError as exc:
         if exc.errno in _UNSUPPORTED or (os.name == "nt" and exc.errno == errno.EACCES):
+            return
+        # Windows can report ENOENT when opening an existing drive root.
+        if (
+            os.name == "nt"
+            and skip_unreadable
+            and exc.errno == errno.ENOENT
+            and directory == directory.parent
+        ):
             return
         if skip_unreadable and exc.errno in {errno.EACCES, errno.EPERM}:
             return

@@ -21,10 +21,9 @@ from typing import List  # noqa F401
 from typing import TextIO
 from collections.abc import Iterable, Iterator
 
-import portalocker
-
 from pydantic import BaseModel, RootModel, ValidationError
 
+from kptncook import filelock
 from kptncook.durability import fsync_directory
 from kptncook.recipe_admission import MAX_STORE_BYTES as MAX_STORE_BYTES
 from kptncook.recipe_admission import has_surrogate_code_points
@@ -290,11 +289,9 @@ class RecipeRepository:
             deadline = monotonic() + STORE_LOCK_TIMEOUT_SECONDS
             while True:
                 try:
-                    portalocker.lock(
-                        lock_file, portalocker.LOCK_EX | portalocker.LOCK_NB
-                    )
+                    filelock.lock(lock_file)
                     break
-                except portalocker.exceptions.AlreadyLocked:
+                except filelock.AlreadyLocked:
                     remaining = deadline - monotonic()
                     if remaining <= 0:
                         raise RepositoryError(
@@ -302,7 +299,7 @@ class RecipeRepository:
                             "Retry after the current writer finishes."
                         ) from None
                     sleep(min(0.05, remaining))
-                except portalocker.exceptions.LockException as exc:
+                except filelock.LockException as exc:
                     raise RepositoryError(
                         "Could not lock the recipe repository; mutations require supported "
                         "OS advisory locking. Use a local filesystem with locking support."
@@ -316,7 +313,7 @@ class RecipeRepository:
                 self._check_lock_identity(opened)
                 yield opened
             finally:
-                portalocker.unlock(lock_file)
+                filelock.unlock(lock_file)
 
     def _check_lock_identity(self, info: os.stat_result) -> None:
         try:

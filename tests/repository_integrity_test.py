@@ -69,11 +69,9 @@ def test_lock_failure_refuses_mutation_but_keeps_reads(
     repo.backup_path.write_bytes(b"previous recovery")
 
     def fail_lock(*args):
-        raise repositories.portalocker.exceptions.LockException(
-            "synthetic unavailable locking"
-        )
+        raise repositories.filelock.LockException("synthetic unavailable locking")
 
-    monkeypatch.setattr(repositories.portalocker, "lock", fail_lock)
+    monkeypatch.setattr(repositories.filelock, "lock", fail_lock)
     with pytest.raises(RepositoryError, match="lock"):
         if operation == "add":
             repo.add(entry("new"))

@@ -140,7 +140,7 @@ def test_count_wrapper_does_not_hide_cleanup_warning(monkeypatch):
 def test_lock_release_failure_preserves_sync_outcome(
     monkeypatch, tmp_path, minimal, caplog, inventory_fails
 ):
-    real_lock = workflows.portalocker.Lock
+    real_lock = workflows.filelock.Lock
     release = Mock(side_effect=OSError("private lock detail"))
 
     handles = []
@@ -162,7 +162,7 @@ def test_lock_release_failure_preserves_sync_outcome(
         create_recipe=Mock(), close=Mock(side_effect=OSError("private close detail"))
     )
     monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path)
-    monkeypatch.setattr(workflows.portalocker, "Lock", lock_with_failed_release)
+    monkeypatch.setattr(workflows.filelock, "Lock", lock_with_failed_release)
     monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
     monkeypatch.setattr(workflows, "get_kptncook_recipes_from_mealie", inventory)
     monkeypatch.setattr(

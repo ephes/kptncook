@@ -12,9 +12,9 @@ from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
 
-import portalocker
 from dotenv import dotenv_values, set_key
 
+from . import filelock
 from .durability import fsync_directory
 
 DEFAULT_API_KEY = "6q7QNKy-oIgk-IMuWisJ-jfN7s6"
@@ -189,19 +189,17 @@ def _locked_env_path(env_path: Path) -> Iterator[Path]:
             os.close(fd)
             raise
 
-    lock = portalocker.Lock(
+    lock = filelock.Lock(
         lock_path,
-        mode="a",
         timeout=ENV_LOCK_TIMEOUT_SECONDS,
         check_interval=0.05,
-        flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
         opener=open_lock,
     )
     try:
         handle = lock.acquire()
-    except portalocker.exceptions.AlreadyLocked:
+    except filelock.AlreadyLocked:
         raise ConfigurationBusyError(ENV_BUSY_MESSAGE) from None
-    except portalocker.exceptions.LockException:
+    except filelock.LockException:
         raise OSError("Could not lock configuration file") from None
     try:
         assert opened is not None
@@ -216,7 +214,7 @@ def _locked_env_path(env_path: Path) -> Iterator[Path]:
             raise OSError("Configuration lock file changed")
         yield target
     finally:
-        lock.release()
+        lock.release_and_log()
 
 
 def scaffold_env_file(env_path: Path = ENV_PATH, *, report_busy: bool = False) -> bool:
