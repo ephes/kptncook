@@ -6,6 +6,9 @@ Unreleased
   CVE-2026-97699, keeping the frozen runtime/development dependency audit clean.
 
 ### Fixes
+- Fix the first recipe save in a fresh `KPTNCOOK_HOME` on Windows when
+  opening the drive root for directory sync reports “No such file or directory”
+  ([#93](https://github.com/ephes/kptncook/issues/93)).
 - Keep Paprika, Tandoor and Markdown file exports working on Windows. The
   unreleased same-directory publication below refused every export there with
   "Export publication requires directory-relative file operations." Platforms

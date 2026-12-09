@@ -27,6 +27,14 @@ def fsync_directory(directory: Path | int, *, skip_unreadable: bool = False) -> 
     except OSError as exc:
         if exc.errno in _UNSUPPORTED or (os.name == "nt" and exc.errno == errno.EACCES):
             return
+        # Windows can report ENOENT when opening an existing drive root.
+        if (
+            os.name == "nt"
+            and skip_unreadable
+            and exc.errno == errno.ENOENT
+            and directory == directory.parent
+        ):
+            return
         if skip_unreadable and exc.errno in {errno.EACCES, errno.EPERM}:
             return
         raise

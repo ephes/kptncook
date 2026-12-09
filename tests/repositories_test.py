@@ -3,9 +3,12 @@ from datetime import date
 import errno
 import os
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+import kptncook.durability as durability
 import kptncook.repositories as repositories_module
 from kptncook.repositories import RecipeInDb, RecipeRepository, RepositoryError
 
@@ -498,6 +501,42 @@ def test_first_publication_skips_unreadable_preexisting_ancestor(
     assert root not in opened
     assert root.parent in opened
     assert root / "new" in opened
+
+
+@pytest.mark.parametrize(
+    ("platform", "fail_at_root"),
+    [("nt", True), ("posix", True), ("nt", False)],
+)
+def test_first_save_with_missing_ancestor_on_open(
+    tmp_path, monkeypatch, platform, fail_at_root
+):
+    parent = tmp_path.resolve()
+    repo = RecipeRepository(parent / "store")
+    recipe = RecipeInDb(date=date.today(), data={"_id": {"$oid": "1"}})
+    failed_path = Path(parent.anchor) if fail_at_root else parent
+    missing = FileNotFoundError(errno.ENOENT, "directory open failed", str(failed_path))
+
+    def open_directory(path, flags):
+        if path == failed_path:
+            raise missing
+        return os.open(path, flags)
+
+    open_call = Mock(side_effect=open_directory)
+    monkeypatch.setattr(
+        durability,
+        "os",
+        SimpleNamespace(**(vars(os) | {"name": platform, "open": open_call})),
+    )
+
+    if platform == "nt" and fail_at_root:
+        repo.add(recipe)
+        assert repo.list() == [recipe]
+    else:
+        with pytest.raises(RepositoryError) as caught:
+            repo.add(recipe)
+        assert caught.value.__cause__ is missing
+        assert not repo.path.exists()
+    open_call.assert_any_call(failed_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
 
 
 def test_first_publication_still_fails_on_ancestor_sync_error(tmp_path, monkeypatch):

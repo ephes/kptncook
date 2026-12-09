@@ -845,7 +845,9 @@ and preserves the sync outcome for exports, configuration and recipe storage.
 Before the first primary file is published, the store also syncs the resolved
 parent chain, including directories left visible by a failed attempt.
 Pre-existing ancestors the user cannot open for reading (such as a mode 0711
-home directory) are skipped. An ancestor sync failure leaves the first primary
+home directory) are skipped. On Windows, the first save also skips syncing
+the drive root if opening it reports “No such file or directory”.
+A genuine ancestor sync failure leaves the first primary
 unpublished. Failure before backup
 replacement leaves both snapshots intact. Failure syncing an already replaced
 backup leaves the primary unchanged
