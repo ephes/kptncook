@@ -23,6 +23,7 @@ from kptncook.exporter_utils import (
     ingredient_name,
     get_step_text,
     move_to_free_target,
+    recipe_source_segment,
     write_zip,
     validate_export_id,
     validate_export_batch_size,
@@ -168,8 +169,7 @@ class TandoorExporter:
         }
 
     def get_source_url(self, recipe: Recipe) -> str:
-        source_id = recipe.uid or recipe.id.oid
-        return f"https://share.kptncook.com/{source_id}"
+        return f"https://share.kptncook.com/{recipe_source_segment(recipe)}"
 
     def get_keywords(self, recipe: Recipe) -> list[dict[str, str]]:
         names = ["kptncook", *(recipe.active_tags or [])]

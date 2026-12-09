@@ -527,8 +527,11 @@ mutating source lists. Invalid numeric recipes are reported through the existing
 invalid-stored-entry warnings and excluded from export/import.
 Tandoor and Markdown use numeric `servings`,
 Paprika uses a decimal string, and Mealie uses the string `<count> Portionen`.
-Markdown front-matter string values are quoted as YAML scalars,
-so punctuation and newlines in tags and URLs retain their string values.
+The Markdown `link` and Tandoor `source_url` use the recipe UID, falling back
+to the OID if the UID is missing or empty. Each exporter percent-encodes the
+ID as one URL path segment, so an ID such as `AB12#CD` appears as `AB12%23CD`.
+Markdown quotes front-matter strings as YAML scalars, preserving the encoded
+link and punctuation or newlines in tags.
 Tags are normalized and deduplicated in first-occurrence order, with the
 `vegan` tag first for recipes of type Vegan.
 Front matter uses `tags: []` when no display tags remain after filtering.

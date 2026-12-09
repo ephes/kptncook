@@ -21,6 +21,8 @@ Unreleased
   result or error; recipe repository writes raise the unlock failure as before.
 
 ### Fixes
+- Encode recipe IDs as a single path segment in Markdown and Tandoor source
+  links so slashes, query and fragment delimiters, and whitespace round-trip.
 - Fix the first recipe save in a fresh `KPTNCOOK_HOME` on Windows when
   opening the drive root for directory sync reports “No such file or directory”
   ([#93](https://github.com/ephes/kptncook/issues/93)).

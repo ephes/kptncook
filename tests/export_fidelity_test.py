@@ -4,6 +4,7 @@ import gzip
 import json
 from datetime import date
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
 import pytest
@@ -219,6 +220,40 @@ def test_exported_portions_scale_single_serving_quantities(
         assert payload["ingredients"][0]["amount"] == amount
 
 
+@pytest.mark.parametrize(
+    ("uid", "oid", "segment"),
+    [
+        ("Abc1234", "0123456789abcdef01234567", "Abc1234"),
+        (None, "0123456789abcdef01234567", "0123456789abcdef01234567"),
+        ("AB12#CD", "oid", "AB12%23CD"),
+        ("a/b?c %2Fü", "oid", "a%2Fb%3Fc%20%252F%C3%BC"),
+        ("", "OID #é", "OID%20%23%C3%A9"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["markdown", "tandoor"])
+def test_export_source_link_is_one_segment(
+    offline_exports, synthetic_recipe, kind, uid, oid, segment
+):
+    recipe = synthetic_recipe
+    recipe.uid = uid
+    recipe.id.oid = oid
+    if kind == "markdown":
+        [path] = MarkdownExporter().export([recipe])
+        frontmatter = path.read_text(encoding="utf-8").split("---", 2)[1]
+        link = yaml.safe_load(frontmatter)["link"]
+        prefix = "https://mobile.kptncook.com/recipe/pinterest/"
+    else:
+        [filename] = TandoorExporter().export([recipe])
+        with ZipFile(filename) as archive:
+            link = json.loads(archive.read("recipe.json"))["source_url"]
+        prefix = "https://share.kptncook.com/"
+
+    assert link == prefix + segment
+    url = urlsplit(link)
+    assert url.query == url.fragment == ""
+    assert unquote(url.path.rsplit("/", 1)[1]) == (uid or oid)
+
+
 def test_markdown_frontmatter_roundtrips_strings(synthetic_recipe, monkeypatch):
     image_bytes = b"\xff\xd8\xffsynthetic"
     monkeypatch.setattr(
@@ -252,8 +287,10 @@ def test_markdown_frontmatter_roundtrips_strings(synthetic_recipe, monkeypatch):
     payload = yaml.safe_load(frontmatter)
     assert payload["tags"] == tags
     assert (
-        payload["link"] == f"https://mobile.kptncook.com/recipe/pinterest/{recipe.uid}"
+        payload["link"]
+        == "https://mobile.kptncook.com/recipe/pinterest/Abc1234%0Aextra%3A%20injected"
     )
+    assert unquote(urlsplit(payload["link"]).path.rsplit("/", 1)[1]) == recipe.uid
     assert payload["image"].startswith("assets/")
     assert (path.parent / payload["image"]).read_bytes() == image_bytes
     assert "test-key" not in frontmatter + body

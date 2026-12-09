@@ -36,6 +36,7 @@ from .exporter_utils import (
     format_quantity,
     ingredient_name,
     move_to_free_target,
+    recipe_source_segment,
     replace_timers_in_step,
     validate_export_id,
 )
@@ -329,10 +330,8 @@ class MarkdownExporter:
         if recipe.cooking_time is not None:
             lines.append(f"cookTime: {_yaml_string(f'{recipe.cooking_time}m')}")
         lines.append('author: "KptnCook"')
-        recipe_ref = recipe.uid or recipe.id.oid
-        lines.append(
-            f"link: {_yaml_string(f'https://mobile.kptncook.com/recipe/pinterest/{recipe_ref}')}"
-        )
+        link = f"https://mobile.kptncook.com/recipe/pinterest/{recipe_source_segment(recipe)}"
+        lines.append(f"link: {_yaml_string(link)}")
 
         if image_path:
             lines.append(f"image: {_yaml_string(image_path)}")

@@ -12,6 +12,7 @@ import re
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from collections.abc import Iterable
 
 from unidecode import unidecode
@@ -22,6 +23,7 @@ from kptncook.http_errors import UserFacingError
 from kptncook.models import (
     Image,
     IngredientDetails,
+    Recipe,
     StepIngredientDetails,
     RecipeStep,
     StepTimer,
@@ -158,6 +160,10 @@ def replace_timers_in_step(step, text: str) -> str:
         return UNRESOLVED_TIMER_MARKUP
 
     return re.sub(re.escape(escape(TIMER_PLACEHOLDER)), repl, escape(text, quote=False))
+
+
+def recipe_source_segment(recipe: Recipe) -> str:
+    return quote(recipe.uid or recipe.id.oid, safe="")
 
 
 def validate_export_id(identifier: str) -> None:
