@@ -315,7 +315,14 @@ def test_photo_hash_is_sha256_of_image_bytes(minimal, mocker):
 
 @pytest.mark.parametrize(
     ("cover_name", "suffix"),
-    [("REZ_1_Cover.png", ".png"), ("REZ_1_Cover.JPEG", ".jpeg"), ("cover", ".jpg")],
+    [
+        ("REZ_1_Cover.png", ".png"),
+        ("REZ_1_Cover.JPEG", ".jpeg"),
+        ("cover", ".jpg"),
+        # PurePath.suffix is "." for a trailing dot from Python 3.14 on.
+        ("cover.", ".jpg"),
+        ("cover.exe", ".jpg"),
+    ],
 )
 def test_photo_suffix_follows_cover_name(minimal, mocker, cover_name, suffix):
     exporter = PaprikaExporter()
@@ -347,3 +354,65 @@ def test_content_hash_ignores_export_time(minimal, mocker):
     second = json.loads(exporter.get_recipe_as_json_string(recipe))
     assert first["created"] != second["created"]
     assert first["hash"] == second["hash"]
+
+
+def _hash_for(exporter, recipe, cover_bytes):
+    generated = GeneratedData(
+        "cover.jpg", base64.b64encode(cover_bytes).decode(), "2026-12-07 00:00:00"
+    )
+    exporter.get_generated_data = lambda **kwargs: generated
+    data = json.loads(exporter.get_recipe_as_json_string(recipe))
+    return data["uid"], data["hash"]
+
+
+def test_content_hash_changes_with_recipe_text_and_cover(minimal):
+    # Same uid, different content: the hash must not stay the same.
+    exporter = PaprikaExporter()
+    recipe = Recipe.model_validate(minimal)
+    uid, base = _hash_for(exporter, recipe, b"cover one")
+    _, other_cover = _hash_for(exporter, recipe, b"cover two")
+    changed = Recipe.model_validate(
+        dict(minimal, localizedTitle={"de": "Changed title"})
+    )
+    changed_uid, other_text = _hash_for(exporter, changed, b"cover one")
+    assert changed_uid == uid
+    assert len({base, other_cover, other_text}) == 3
+
+
+def test_full_size_photos_are_opt_in(minimal, mocker):
+    # Paprika keeps full resolution only for images in photos/photo_large.
+    image = b"\xff\xd8\xff\xe0 full size"
+    generated = GeneratedData("REZ_1_Cover.jpg", base64.b64encode(image).decode(), "")
+    recipe = Recipe.model_validate(minimal)
+
+    default = PaprikaExporter()
+    mocker.patch.object(default, "get_generated_data", return_value=generated)
+    data = json.loads(default.get_recipe_as_json_string(recipe))
+    assert data["photos"] == []
+    assert data["photo_large"] is None
+
+    full = PaprikaExporter(full_size_photos=True)
+    mocker.patch.object(full, "get_generated_data", return_value=generated)
+    data = json.loads(full.get_recipe_as_json_string(recipe))
+    large_name = f"{paprika_uid(recipe.id.oid, 'large')}.jpg"
+    assert data["photo_large"] == large_name
+    assert data["photos"] == [
+        {
+            "name": "1",
+            "filename": large_name,
+            "hash": hashlib.sha256(image).hexdigest().upper(),
+            "data": data["photo_data"],
+        }
+    ]
+
+
+def test_full_size_photos_without_cover_stay_empty(minimal, mocker):
+    exporter = PaprikaExporter(full_size_photos=True)
+    mocker.patch.object(
+        exporter, "get_generated_data", return_value=GeneratedData(None, None, "")
+    )
+    data = json.loads(
+        exporter.get_recipe_as_json_string(Recipe.model_validate(minimal))
+    )
+    assert data["photos"] == []
+    assert data["photo_large"] is None

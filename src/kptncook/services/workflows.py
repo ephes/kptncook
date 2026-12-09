@@ -911,7 +911,9 @@ def get_recipe_by_id(id_: str):
     return found_recipes
 
 
-def export_recipes_to_paprika_result(recipe_id: str | None) -> PaprikaExportResult:
+def export_recipes_to_paprika_result(
+    recipe_id: str | None, full_size_photos: bool = False
+) -> PaprikaExportResult:
     repository_result = (
         load_recipe_from_repository_by_id(recipe_id)
         if recipe_id
@@ -924,7 +926,9 @@ def export_recipes_to_paprika_result(recipe_id: str | None) -> PaprikaExportResu
         if len(recipes) > 1:
             raise UserFacingError("More than one recipe found with that ID.")
     return PaprikaExportResult(
-        filename=PaprikaExporter().export(recipes=recipes),
+        filename=PaprikaExporter(full_size_photos=full_size_photos).export(
+            recipes=recipes
+        ),
         invalid_repository_entries=repository_result.invalid_entries,
     )
 
