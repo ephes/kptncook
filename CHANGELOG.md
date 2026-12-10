@@ -3,12 +3,14 @@ Unreleased
 
 - Exported CLI functions now use ordinary Python defaults. In particular,
   direct calls to `delete_recipes` prompt before deleting by default. CLI
-  parameter annotations require Typer 0.9 or newer.
+  parameter annotations require Typer 0.12.4 or newer.
 - Markdown front matter includes per-serving nutrition. The README lists all CLI
   commands, and a successful recipe lookup prints its ID once.
 - Updated the notebook development lock to nbconvert 7.17.2.
 - Display titles, IDs, warnings and paths literally in CLI output, including
-  the deletion confirmation preview and export results.
+  the deletion confirmation preview and export results: no Rich markup, no
+  line wrapping, and terminal control characters appear as visible escapes
+  such as `\x0d`.
 
 0.0.43 - 2026-12-09
 ===================

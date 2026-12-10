@@ -5,7 +5,8 @@ Password manager integration for retrieving credentials.
 import subprocess
 
 from rich import print as rprint
-from rich.text import Text
+
+from kptncook.terminal_output import print_literal
 
 
 def get_credential_from_command(command: str) -> str | None:
@@ -24,14 +25,14 @@ def get_credential_from_command(command: str) -> str | None:
         )
         return result.stdout.strip()
     except subprocess.CalledProcessError as e:
-        rprint(Text(f"Error executing password manager command: {e}", style="red"))
+        print_literal(f"Error executing password manager command: {e}", style="red")
         rprint(
             "[red]Command output is not shown because it may contain secrets. "
             "Run the configured command manually if you need to debug it.[/red]"
         )
         return None
     except Exception as e:
-        rprint(Text(f"Unexpected error: {e}", style="red"))
+        print_literal(f"Unexpected error: {e}", style="red")
         return None
 
 

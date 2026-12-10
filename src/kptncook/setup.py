@@ -17,7 +17,6 @@ from pathlib import Path
 import httpx
 import typer
 from rich import print as rprint
-from rich.text import Text
 
 from kptncook.api import KptnCookClient
 from kptncook.auth import validate_token
@@ -37,6 +36,7 @@ from kptncook.env import (
 )
 from kptncook.http_errors import extract_http_error_message, format_request_error
 from kptncook.password_manager import get_credentials
+from kptncook.terminal_output import print_literal
 
 DEFAULT_API_URL = "https://mobile.kptncook.com"
 __all__ = ["ENV_PATH", "ENV_TEMPLATE", "cli", "setup"]
@@ -64,7 +64,7 @@ def _configuration_errors() -> Iterator[None]:
         rprint(f"[red]{ENV_BUSY_MESSAGE}.[/red]")
         raise typer.Exit(1) from None
     except (ConfigurationKeyChangedError, ConfigurationPublishedError) as exc:
-        rprint(Text(str(exc), style="red"))
+        print_literal(str(exc), style="red")
         raise typer.Exit(1) from None
     except OSError:
         rprint(
@@ -106,7 +106,7 @@ def setup(
         read_env_values(env_path)
         scaffolded = scaffold_env_file(env_path, report_busy=True)
         if scaffolded:
-            print(f"Created {env_path} with a starter template.")
+            print_literal(f"Created {env_path} with a starter template.")
 
         if initialize_env_value(
             env_path, "KPTNCOOK_API_KEY", api_key or DEFAULT_API_KEY
@@ -157,7 +157,7 @@ def setup(
                 expected_api_key=login_key,
             )
             rprint("[green]✓ Access token retrieved successfully.[/green]")
-            print(f"Saved KPTNCOOK_ACCESS_TOKEN to {env_path}.")
+            print_literal(f"Saved KPTNCOOK_ACCESS_TOKEN to {env_path}.")
         except httpx.HTTPStatusError as exc:
             detail = extract_http_error_message(exc.response)
             if exc.response.status_code == 401:
@@ -169,10 +169,10 @@ def setup(
                 message = f"HTTP {exc.response.status_code} while getting access token"
                 if detail:
                     message = f"{message}: {detail}"
-            rprint(Text(message, style="red"))
+            print_literal(message, style="red")
             sys.exit(1)
         except httpx.HTTPError as exc:
-            rprint(Text(format_request_error(exc), style="red"))
+            print_literal(format_request_error(exc), style="red")
             sys.exit(1)
         except ValueError:
             rprint("[red]Invalid authentication response; no access token saved.[/red]")
