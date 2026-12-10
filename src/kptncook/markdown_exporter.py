@@ -325,6 +325,9 @@ class MarkdownExporter:
 
         servings = self.servings_for(recipe)
         lines.append(f"servings: {servings}")
+        lines.append("nutritionPerServing:")
+        for nutrient, amount in recipe.recipe_nutrition:
+            lines.append(f"  {nutrient}: {amount}")
 
         lines.append(f"prepTime: {_yaml_string(f'{recipe.preparation_time}m')}")
         if recipe.cooking_time is not None:

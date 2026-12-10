@@ -337,3 +337,12 @@ def test_public_functions_have_python_defaults():
                     name,
                     parameter,
                 )
+
+
+def test_readme_help_lists_registered_commands():
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    help_block = readme.split("$ kptncook --help\n", 1)[1].split("```", 1)[0]
+    commands = help_block.split("Commands:\n", 1)[1].splitlines()
+    assert [row.split()[0] for row in commands] == [
+        cmd.name for cmd in kptncook.cli.registered_commands
+    ]

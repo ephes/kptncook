@@ -5,6 +5,10 @@ Unreleased
   direct calls to `delete_recipes` prompt before deleting by default. CLI
   parameter annotations require Typer 0.9 or newer.
 
+- Markdown front matter includes per-serving nutrition. The README lists all CLI
+  commands, and a successful recipe lookup prints its ID once.
+- Updated the notebook development lock to nbconvert 7.17.2.
+
 0.0.43 - 2026-12-09
 ===================
 

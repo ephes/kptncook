@@ -96,36 +96,36 @@ To fetch only the access token after the API key is already configured, use
 ## help
 
 ```shell
+$ kptncook --help
 Usage: kptncook [OPTIONS] COMMAND [ARGS]...
 
 Options:
-  --install-completion [bash|zsh|fish|powershell|pwsh]
-                                  Install completion for the specified
-                                  shell.
-  --show-completion [bash|zsh|fish|powershell|pwsh]
-                                  Show completion for the specified shell,
-                                  to copy it or customize the installation.
-  --help                          Show this message and exit.
+  --install-completion          Install completion for the current shell.
+  --show-completion             Show completion for the current shell, to copy it or customize the installation.
+  --help                        Show this message and exit.
 
 Commands:
-  backup-favorites          Store kptncook favorites in local repository.
-  dailies                   List daily recipes from the kptncook site.
-  delete-recipes            Delete recipes from the local repository.
-  discovery-list            List recipes from a discovery list.
-  discovery-screen          List discovery screen lists and quick search entries.
-  ingredients-popular       List popular ingredients.
-  kptncook-access-token     Fetch and save the KptnCook access token.
-  kptncook-today            List all recipes for today from the kptncook...
-  list-recipes              List all locally saved recipes.
-  onboarding                List onboarding recipes by tags.
-  recipes-with-ingredients  List recipes that match ingredient ids.
-  save-todays-recipes       Save recipes for today from kptncook site.
-  search-by-id              Search for a recipe by id in kptncook api, id...
-  sync                      Fetch recipes for today from api, save them to...
-  sync-with-mealie          Sync locally saved recipes with mealie.
-  export-recipes-to-paprika  Export a recipe by id or all recipes to Paprika app
-  export-recipes-to-tandoor  Export a recipe by id or all recipes to Tandoor
-  export-recipes-to-markdown Export a recipe by id or all recipes to Markdown files
+  setup                       Interactive setup for kptncook configuration.
+  help                        Show help for the CLI or a specific command.
+  kptncook-today              List all recipes for today from the kptncook site.
+  save-todays-recipes         Save recipes for today from kptncook site.
+  dailies                     List daily recipes from the kptncook site.
+  sync-with-mealie            Sync locally saved recipes with mealie.
+  sync                        Fetch today's recipes, save them to disk and sync them with Mealie.
+  backup-favorites            Store kptncook favorites in local repository.
+  kptncook-access-token       Fetch and save the KptnCook access token.
+  list-recipes                List all locally saved recipes.
+  ls                          Alias for list-recipes.
+  discovery-screen            List discovery screen lists and quick search entries.
+  discovery-list              List recipes from a discovery list.
+  ingredients-popular         List popular ingredients.
+  recipes-with-ingredients    List recipes that match ingredient ids.
+  onboarding                  List onboarding recipes by tags.
+  delete-recipes              Delete recipes from the local repository.
+  search-by-id                Search for a recipe by id in kptncook api and add it to the local repository.
+  export-recipes-to-paprika   Export one recipe or all recipes to Paprika app.
+  export-recipes-to-tandoor   Export one recipe or all recipes to Tandoor.
+  export-recipes-to-markdown  Export one recipe or all recipes to Markdown files.
 ```
 
 Recipe IDs can be short share UIDs or 24 ASCII hexadecimal characters (case
@@ -584,7 +584,8 @@ Markdown is final cookbook text, so its serving count is configurable:
 `kptncook export-recipes-to-markdown --servings 4` (or `-s 4`) scales standard
 recipes to four servings instead of two. Recipes with a fixed portion count
 keep that count. The `servings` front matter shows the count the quantities
-were scaled to. Paprika and Markdown retain all admitted scaled decimal places
+were scaled to. The `nutritionPerServing` mapping contains the source calories,
+protein, fat and carbohydrate for one serving at any export yield. Paprika and Markdown retain all admitted scaled decimal places
 (up to six), including tiny nonzero kg/l quantities, without exponent notation.
 Zero quantities remain omitted from ingredient text. All three file exporters
 resolve food names from the first nonempty uncountable, localized or number

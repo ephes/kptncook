@@ -251,8 +251,7 @@ def sync_with_mealie() -> None:
 @app.command(name="sync")
 def sync() -> None:
     """
-    Fetch recipes for today from api, save them to disk and sync with mealie
-    afterwards.
+    Fetch today's recipes, save them to disk and sync them with Mealie.
     """
     save_todays_recipes()
     sync_with_mealie()
@@ -568,7 +567,6 @@ def search_kptncook_recipe_by_id(id_: str):
     Search for a recipe by id in kptncook api and add it to the local repository.
     """
     result = _run_or_exit(search_recipe_by_id_workflow, id_)
-    rprint(result.id_type, result.id_value)
     rprint(f"Saved recipe {result.id_type} {result.id_value} to local repository")
     if result.cleanup_warning:
         rprint(f"[yellow]{escape(result.cleanup_warning)}[/yellow]")

@@ -405,3 +405,13 @@ def test_export_bounds_recipe_iterables(exporter, monkeypatch):
     paths = exporter.export(produce(2))
     assert [path.name for path in paths] == ["Recipe 0.md", "Recipe 1.md"]
     assert downloads == ["0", "1"]
+
+
+@pytest.mark.parametrize("servings", [2, 4])
+def test_front_matter_retains_nutrition_per_serving(servings):
+    nutrients = {"calories": 100, "protein": 3, "fat": 0, "carbohydrate": 22}
+    recipe = build_recipe(recipeNutrition=nutrients)
+    note = MarkdownExporter(servings=servings).render_recipe(recipe)
+    metadata = yaml.safe_load(note.split("---", 2)[1])
+    assert metadata["nutritionPerServing"] == nutrients
+    assert metadata["servings"] == servings
