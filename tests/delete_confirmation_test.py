@@ -156,3 +156,15 @@ def test_force_still_checks_the_selected_record(tmp_path, monkeypatch, minimal):
     assert result.exit_code == 1
     assert "Reload" in result.output
     assert list(reader.list_by_id()) == ["a"]
+
+
+def test_python_delete_requests_confirmation(tmp_path, monkeypatch, minimal):
+    from kptncook import delete_recipes
+
+    repo = RecipeRepository(tmp_path)
+    repo.add(entry(minimal, "keep"))
+    monkeypatch.setattr(service, "get_repository", lambda: repo)
+    monkeypatch.setattr("typer.confirm", lambda prompt: False)
+    with pytest.raises(SystemExit, match="1"):
+        delete_recipes([0], [])
+    assert list(repo.list_by_id()) == ["keep"]

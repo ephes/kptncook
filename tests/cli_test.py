@@ -321,3 +321,19 @@ def test_search_by_id_refuses_malformed_known_share_url(monkeypatch, route):
     assert result.exit_code == 1
     assert "Malformed recipe share URL" in result.output
     assert "Ab12Cd34" not in result.output
+
+
+def test_public_functions_have_python_defaults():
+    import inspect
+
+    import kptncook
+    from typer.models import ParameterInfo
+
+    for name in kptncook.__all__:
+        function = getattr(kptncook, name)
+        if inspect.isfunction(function):
+            for parameter in inspect.signature(function).parameters.values():
+                assert not isinstance(parameter.default, ParameterInfo), (
+                    name,
+                    parameter,
+                )

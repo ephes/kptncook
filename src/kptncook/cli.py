@@ -105,12 +105,12 @@ def _print_repository_warnings(invalid_entries: list[InvalidStoredRecipe]) -> No
 
 @app.command(name="help")
 def help_command(
-    command: str | None = typer.Argument(
-        None, help="Command to show help for (optional)."
-    ),
-    all_commands: bool = typer.Option(
-        False, "--all", "-a", help="Show help for all commands."
-    ),
+    command: Annotated[
+        str | None, typer.Argument(help="Command to show help for (optional).")
+    ] = None,
+    all_commands: Annotated[
+        bool, typer.Option("--all", "-a", help="Show help for all commands.")
+    ] = False,
 ):
     """
     Show help for the CLI or a specific command.
@@ -169,23 +169,28 @@ def save_todays_recipes():
 
 @app.command(name="dailies")
 def list_kptncook_dailies(
-    recipe_filter: str | None = typer.Option(
-        None, "--recipe-filter", help="Filter daily recipes by recipeFilter value."
-    ),
-    zone: str | None = typer.Option(
-        None, "--zone", help="Filter daily recipes by zone."
-    ),
-    not_subscribed: bool = typer.Option(
-        False,
-        "--not-subscribed",
-        help="Send isSubscribed=false, as the free KptnCook app does.",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        "-s",
-        help="Save daily recipes to the local repository.",
-    ),
+    recipe_filter: Annotated[
+        str | None,
+        typer.Option(
+            "--recipe-filter", help="Filter daily recipes by recipeFilter value."
+        ),
+    ] = None,
+    zone: Annotated[
+        str | None, typer.Option("--zone", help="Filter daily recipes by zone.")
+    ] = None,
+    not_subscribed: Annotated[
+        bool,
+        typer.Option(
+            "--not-subscribed",
+            help="Send isSubscribed=false, as the free KptnCook app does.",
+        ),
+    ] = False,
+    save: Annotated[
+        bool,
+        typer.Option(
+            "--save", "-s", help="Save daily recipes to the local repository."
+        ),
+    ] = False,
 ):
     """
     List daily recipes from the kptncook site.
@@ -309,9 +314,12 @@ def list_recipes_alias():
 
 @app.command(name="discovery-screen")
 def list_discovery_screen(
-    show_quick_search: bool = typer.Option(
-        True, "--quick-search/--no-quick-search", help="Show quick search entries."
-    ),
+    show_quick_search: Annotated[
+        bool,
+        typer.Option(
+            "--quick-search/--no-quick-search", help="Show quick search entries."
+        ),
+    ] = True,
 ):
     """
     List discovery screen lists and quick search entries.
@@ -339,24 +347,28 @@ def list_discovery_screen(
 
 @app.command(name="discovery-list")
 def list_discovery_list(
-    list_type: str = typer.Option(
-        ...,
-        "--list-type",
-        "-t",
-        help="Discovery list type (latest, recommended, curated, automated).",
-    ),
-    list_id: str | None = typer.Option(
-        None,
-        "--list-id",
-        "-i",
-        help="Discovery list id (required for curated/automated).",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        "-s",
-        help="Save discovery list recipes to the local repository.",
-    ),
+    list_type: Annotated[
+        str,
+        typer.Option(
+            "--list-type",
+            "-t",
+            help="Discovery list type (latest, recommended, curated, automated).",
+        ),
+    ],
+    list_id: Annotated[
+        str | None,
+        typer.Option(
+            "--list-id",
+            "-i",
+            help="Discovery list id (required for curated/automated).",
+        ),
+    ] = None,
+    save: Annotated[
+        bool,
+        typer.Option(
+            "--save", "-s", help="Save discovery list recipes to the local repository."
+        ),
+    ] = False,
 ):
     """
     List recipes from a discovery list.
@@ -415,18 +427,17 @@ def list_popular_ingredients():
 
 @app.command(name="recipes-with-ingredients")
 def list_recipes_with_ingredients(
-    ingredient_ids: list[str] = typer.Option(
-        ...,
-        "--ingredient-id",
-        "-i",
-        help="Ingredient id (repeatable, comma-separated ok).",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        "-s",
-        help="Save recipes to the local repository.",
-    ),
+    ingredient_ids: Annotated[
+        list[str],
+        typer.Option(
+            "--ingredient-id",
+            "-i",
+            help="Ingredient id (repeatable, comma-separated ok).",
+        ),
+    ],
+    save: Annotated[
+        bool, typer.Option("--save", "-s", help="Save recipes to the local repository.")
+    ] = False,
 ):
     """
     List recipes that match ingredient ids.
@@ -452,15 +463,18 @@ def list_recipes_with_ingredients(
 
 @app.command(name="onboarding")
 def list_onboarding_recipes(
-    tags: list[str] = typer.Option(
-        ..., "--tag", "-t", help="Onboarding tag (repeatable, comma-separated ok)."
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        "-s",
-        help="Save onboarding recipes to the local repository.",
-    ),
+    tags: Annotated[
+        list[str],
+        typer.Option(
+            "--tag", "-t", help="Onboarding tag (repeatable, comma-separated ok)."
+        ),
+    ],
+    save: Annotated[
+        bool,
+        typer.Option(
+            "--save", "-s", help="Save onboarding recipes to the local repository."
+        ),
+    ] = False,
 ):
     """
     List onboarding recipes by tags.
@@ -486,13 +500,16 @@ def list_onboarding_recipes(
 
 @app.command(name="delete-recipes")
 def delete_recipes(
-    indices: list[int] | None = typer.Argument(
-        None, help="Indices from list-recipes to delete."
-    ),
-    oids: list[str] | None = typer.Option(
-        None, "--oid", "-o", help="Recipe oid to delete (repeatable)."
-    ),
-    force: bool = typer.Option(False, "--force", "-f", help="Skip confirmation."),
+    indices: Annotated[
+        list[int] | None, typer.Argument(help="Indices from list-recipes to delete.")
+    ] = None,
+    oids: Annotated[
+        list[str] | None,
+        typer.Option("--oid", "-o", help="Recipe oid to delete (repeatable)."),
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", "-f", help="Skip confirmation.")
+    ] = False,
 ):
     """
     Delete recipes from the local repository.
@@ -563,7 +580,7 @@ OptionalId = Optional[str]
 
 @app.command(name="export-recipes-to-paprika")
 def export_recipes_to_paprika(
-    _id: OptionalId = typer.Argument(None),
+    _id: Annotated[OptionalId, typer.Argument()] = None,
     # Annotated keeps the Python default False: this function is re-exported
     # from kptncook, and a typer.Option default object would be truthy there.
     full_size_photos: Annotated[
@@ -590,7 +607,7 @@ def export_recipes_to_paprika(
 
 
 @app.command(name="export-recipes-to-tandoor")
-def export_recipes_to_tandoor(_id: OptionalId = typer.Argument(None)):
+def export_recipes_to_tandoor(_id: Annotated[OptionalId, typer.Argument()] = None):
     """
     Export one recipe or all recipes to Tandoor.
     """
@@ -604,17 +621,16 @@ def export_recipes_to_tandoor(_id: OptionalId = typer.Argument(None)):
 
 @app.command(name="export-recipes-to-markdown")
 def export_recipes_to_markdown(
-    _id: OptionalId = typer.Argument(None),
-    servings: int = typer.Option(
-        DEFAULT_MARKDOWN_SERVINGS,
-        "--servings",
-        "-s",
-        min=1,
-        help=(
-            "Scale ingredient quantities to this many servings. Recipes with a "
-            "fixed portion count (e.g. a batch of cookies) always use that count."
+    _id: Annotated[OptionalId, typer.Argument()] = None,
+    servings: Annotated[
+        int,
+        typer.Option(
+            "--servings",
+            "-s",
+            min=1,
+            help="Scale ingredient quantities to this many servings. Recipes with a fixed portion count (e.g. a batch of cookies) always use that count.",
         ),
-    ),
+    ] = DEFAULT_MARKDOWN_SERVINGS,
 ):
     """
     Export one recipe or all recipes to Markdown files.

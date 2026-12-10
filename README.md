@@ -139,6 +139,9 @@ Local single-recipe exports to Paprika, Tandoor and Markdown accept either the
 stored short UID or OID (including parsed recipe URLs). A missing selector
 match or multiple matching recipes produces an error; selection never fetches
 from the network.
+Python callers can omit optional CLI arguments. Calling `delete_recipes([0], [])`
+prompts for confirmation unless the caller passes `force=True`.
+
 Selected OID/UID lookups read one raw repository snapshot and validate full
 recipe models only for matching identities. Warnings concern malformed matching
 records and retain their original store positions; unrelated malformed recipes
