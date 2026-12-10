@@ -116,9 +116,9 @@ def render_settings_error(error: SettingsError) -> None:
     if "kptncook_api_key" in error.missing_fields:
         rprint("[red]Missing required configuration.[/red]")
         if error.scaffolded:
-            rprint(f"Created {error.env_path} with a starter template.")
+            print(f"Created {error.env_path} with a starter template.")
         rprint("Add your KptnCook API key to the .env file or your shell:")
-        rprint(f"  {error.env_path}")
+        print(f"  {error.env_path}")
         rprint("  KPTNCOOK_API_KEY=your-api-key-here")
         rprint("Then re-run the command, or use `kptncook setup` for guided setup.")
         rprint("See README.md for details.")
@@ -126,7 +126,7 @@ def render_settings_error(error: SettingsError) -> None:
 
     rprint("[red]Invalid configuration.[/red]")
     for diagnostic in error.diagnostics:
-        rprint(diagnostic)
+        print(diagnostic)
 
 
 class Settings(BaseSettings):

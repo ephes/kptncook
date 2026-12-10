@@ -216,6 +216,7 @@ def test_search_by_id_preserves_outcome_when_close_fails(
         assert result.output.strip() == "HTTP 503 while fetching recipe"
         assert repository.list() == []
     else:
+        assert result.output.count("0123456789abcdef01234567") == 1
         assert "Saved recipe oid 0123456789abcdef01234567" in result.output
         assert result.output.strip().endswith("KptnCook client cleanup failed.")
         assert repository.list() == [recipe]

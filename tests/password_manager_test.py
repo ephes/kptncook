@@ -50,12 +50,14 @@ class TestGetCredentialFromCommand:
         assert "Command output is not shown" in output
         assert "token=super-secret" not in output
 
-    def test_unexpected_error(self, mocker):
+    def test_unexpected_error(self, mocker, capsys):
         """Test unexpected error handling."""
         mock_run = mocker.patch("subprocess.run")
-        mock_run.side_effect = Exception("Unexpected error")
+        mock_run.side_effect = Exception("[bold]x[/bold] [/oops]")
 
         result = get_credential_from_command("some_command")
+
+        assert "[bold]x[/bold] [/oops]" in capsys.readouterr().out
 
         assert result is None
 

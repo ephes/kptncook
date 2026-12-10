@@ -168,3 +168,22 @@ def test_python_delete_requests_confirmation(tmp_path, monkeypatch, minimal):
     with pytest.raises(SystemExit, match="1"):
         delete_recipes([0], [])
     assert list(repo.list_by_id()) == ["keep"]
+
+
+def test_listing_and_delete_preview_display_literal_titles(
+    tmp_path, monkeypatch, minimal
+):
+    cli = import_module("kptncook.cli")
+    repo = RecipeRepository(tmp_path)
+    title = "[bold]x[/bold] [/oops] [/"
+    repo.add(entry({**minimal, "localizedTitle": {"de": title}}, "keep"))
+    monkeypatch.setattr(service, "get_repository", lambda: repo)
+
+    listing = CliRunner().invoke(cli.app, ["list-recipes"])
+    assert listing.exit_code == 0
+    assert f"0 {title} keep" in listing.output
+    deletion = CliRunner().invoke(cli.app, ["delete-recipes", "0"], input="n\n")
+    assert deletion.exit_code == 1
+    assert f"- {title} (keep)" in deletion.output
+    assert "Delete these recipes from local storage?" in deletion.output
+    assert list(repo.list_by_id()) == ["keep"]

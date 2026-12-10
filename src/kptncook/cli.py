@@ -8,7 +8,7 @@ import click
 import httpx
 import typer
 from rich import print as rprint
-from rich.markup import escape
+from rich.text import Text
 from rich.pretty import pprint
 from typer.main import get_command
 
@@ -66,7 +66,7 @@ T = TypeVar("T")
 
 
 def _exit_with_error(message: str) -> NoReturn:
-    rprint(f"[red]{escape(message)}[/red]")
+    rprint(Text(message, style="red"))
     sys.exit(1)
 
 
@@ -100,7 +100,7 @@ def _print_repository_warnings(invalid_entries: list[InvalidStoredRecipe]) -> No
     )
     for entry in invalid_entries:
         label = entry.recipe_id or f"entry #{entry.position}"
-        rprint(f"[yellow]- {label}: {entry.reason}[/yellow]")
+        rprint(Text(f"- {label}: {entry.reason}", style="yellow"))
 
 
 @app.command(name="help")
@@ -241,9 +241,9 @@ def sync_with_mealie() -> None:
         rprint(f"[red]Failed to sync {len(result.failed_recipes)} recipes:[/red]")
         for failure in result.failed_recipes:
             detail = f"{failure.recipe_name} ({failure.recipe_id}): {failure.reason}"
-            rprint(f"[red]- {escape(detail)}[/red]")
+            rprint(Text(f"- {detail}", style="red"))
     if result.cleanup_warning:
-        rprint(f"[yellow]{escape(result.cleanup_warning)}[/yellow]")
+        rprint(Text(result.cleanup_warning, style="yellow"))
     if result.failed_recipes or result.cleanup_warning:
         sys.exit(1)
 
@@ -266,7 +266,7 @@ def backup_kptncook_favorites():
     rprint(f"Found {result.favorite_count} favorites")
     rprint(f"Saved {result.saved_count} recipes to local repository")
     if result.cleanup_warning:
-        rprint(f"[yellow]{escape(result.cleanup_warning)}[/yellow]")
+        rprint(Text(result.cleanup_warning, style="yellow"))
         raise typer.Exit(code=1)
 
 
@@ -283,7 +283,7 @@ def get_kptncook_access_token():
     except OSError as exc:
         _exit_with_error(f"Could not save KPTNCOOK_ACCESS_TOKEN to {ENV_PATH}: {exc}")
     rprint("[green]✓ Access token retrieved successfully.[/green]")
-    rprint(f"Saved KPTNCOOK_ACCESS_TOKEN to {ENV_PATH}.")
+    print(f"Saved KPTNCOOK_ACCESS_TOKEN to {ENV_PATH}.")
 
 
 @app.command(name="list-recipes")
@@ -300,7 +300,7 @@ def list_recipes():
             )
             or "Unknown title"
         )
-        rprint(num, title, recipe.id.oid)
+        print(num, title, recipe.id.oid)
 
 
 @app.command(name="ls")
@@ -331,7 +331,7 @@ def list_discovery_screen(
             list_id = entry.list_id or "-"
             title = entry.title or "-"
             list_type = entry.list_type or "-"
-            rprint(f"- {list_id} | {title} | {list_type}")
+            print(f"- {list_id} | {title} | {list_type}")
     else:
         rprint("No discovery lists found.")
 
@@ -339,7 +339,7 @@ def list_discovery_screen(
         if data.quick_search:
             rprint("Quick search:")
             for label in data.quick_search:
-                rprint(f"- {label}")
+                print(f"- {label}")
         else:
             rprint("No quick search entries found.")
 
@@ -418,7 +418,7 @@ def list_popular_ingredients():
         if printed == 0:
             rprint("Popular ingredients:")
         printed += 1
-        rprint(f"- {ingredient_id or '-'} | {name or '-'}")
+        print(f"- {ingredient_id or '-'} | {name or '-'}")
 
     if printed == 0:
         rprint("No popular ingredients found.")
@@ -531,7 +531,7 @@ def delete_recipes(
             + ", ".join(str(i) for i in result.invalid_indices)
         )
     if result.missing_ids:
-        rprint("Unknown recipe ids: " + ", ".join(result.missing_ids))
+        print("Unknown recipe ids: " + ", ".join(result.missing_ids))
     if not result.to_delete_ids:
         _exit_with_error("No matching recipes to delete.")
 
@@ -540,7 +540,7 @@ def delete_recipes(
     for oid in result.to_delete_ids:
         recipe = recipe_by_oid.get(oid)
         if recipe is None:
-            rprint(f"- {oid}")
+            print(f"- {oid}")
             continue
         title = (
             localized_fallback(
@@ -548,7 +548,7 @@ def delete_recipes(
             )
             or "Unknown title"
         )
-        rprint(f"- {title} ({oid})")
+        print(f"- {title} ({oid})")
 
     if not force and not typer.confirm("Delete these recipes from local storage?"):
         _exit_with_error("Aborted.")
@@ -557,7 +557,7 @@ def delete_recipes(
         delete_repository_recipes, result.to_delete_ids, expected=result.expected
     )
     if missing:
-        rprint("Some recipes were not found: " + ", ".join(missing))
+        print("Some recipes were not found: " + ", ".join(missing))
     rprint(f"Deleted {len(deleted)} recipes.")
 
 
@@ -567,9 +567,9 @@ def search_kptncook_recipe_by_id(id_: str):
     Search for a recipe by id in kptncook api and add it to the local repository.
     """
     result = _run_or_exit(search_recipe_by_id_workflow, id_)
-    rprint(f"Saved recipe {result.id_type} {result.id_value} to local repository")
+    print(f"Saved recipe {result.id_type} {result.id_value} to local repository")
     if result.cleanup_warning:
-        rprint(f"[yellow]{escape(result.cleanup_warning)}[/yellow]")
+        rprint(Text(result.cleanup_warning, style="yellow"))
         raise typer.Exit(code=1)
 
 
@@ -598,7 +598,7 @@ def export_recipes_to_paprika(
     """
     result = _run_or_exit(export_recipes_to_paprika_workflow, _id, full_size_photos)
     _print_repository_warnings(result.invalid_repository_entries)
-    rprint(
+    print(
         "\n The data was exported to '%s'. Open the export file with the Paprika App.\n"
         % result.filename
     )
@@ -611,7 +611,7 @@ def export_recipes_to_tandoor(_id: Annotated[OptionalId, typer.Argument()] = Non
     """
     result = _run_or_exit(export_recipes_to_tandoor_workflow, _id)
     _print_repository_warnings(result.invalid_repository_entries)
-    rprint(
+    print(
         "\n The data was exported to '%s'. Open the export file with Tandoor.\n"
         % ", ".join(result.filenames)
     )
@@ -635,7 +635,7 @@ def export_recipes_to_markdown(
     """
     result = _run_or_exit(export_recipes_to_markdown_workflow, _id, servings)
     _print_repository_warnings(result.invalid_repository_entries)
-    rprint(
+    print(
         "\n %d recipe(s) were exported as Markdown to:\n %s\n"
         % (len(result.filenames), "\n ".join(result.filenames))
     )

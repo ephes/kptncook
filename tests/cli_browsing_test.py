@@ -342,7 +342,7 @@ def test_export_dispatch_and_output(mocker, format_name, recipe_id):
         "paprika": PaprikaExportResult("synthetic.paprikarecipes", warnings),
         "tandoor": TandoorExportResult(["soup.zip", "salad.zip"], warnings),
         "markdown": MarkdownExportResult(
-            ["export_md/soup.md", "export_md/salad.md"], warnings
+            ["export_md/[bold]x[/bold] [/.md", "export_md/salad.md"], warnings
         ),
     }
     workflows = {
@@ -378,7 +378,7 @@ def test_export_dispatch_and_output(mocker, format_name, recipe_id):
         assert "Tandoor" in result.output
     else:
         assert "2 recipe(s) were exported as Markdown" in result.output
-        assert "export_md/soup.md" in result.output
+        assert "export_md/[bold]x[/bold] [/.md" in result.output
         assert "export_md/salad.md" in result.output
 
 

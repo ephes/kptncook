@@ -17,7 +17,7 @@ from pathlib import Path
 import httpx
 import typer
 from rich import print as rprint
-from rich.markup import escape
+from rich.text import Text
 
 from kptncook.api import KptnCookClient
 from kptncook.auth import validate_token
@@ -64,7 +64,7 @@ def _configuration_errors() -> Iterator[None]:
         rprint(f"[red]{ENV_BUSY_MESSAGE}.[/red]")
         raise typer.Exit(1) from None
     except (ConfigurationKeyChangedError, ConfigurationPublishedError) as exc:
-        rprint(f"[red]{exc}[/red]")
+        rprint(Text(str(exc), style="red"))
         raise typer.Exit(1) from None
     except OSError:
         rprint(
@@ -106,7 +106,7 @@ def setup(
         read_env_values(env_path)
         scaffolded = scaffold_env_file(env_path, report_busy=True)
         if scaffolded:
-            rprint(f"Created {env_path} with a starter template.")
+            print(f"Created {env_path} with a starter template.")
 
         if initialize_env_value(
             env_path, "KPTNCOOK_API_KEY", api_key or DEFAULT_API_KEY
@@ -157,7 +157,7 @@ def setup(
                 expected_api_key=login_key,
             )
             rprint("[green]✓ Access token retrieved successfully.[/green]")
-            rprint(f"Saved KPTNCOOK_ACCESS_TOKEN to {env_path}.")
+            print(f"Saved KPTNCOOK_ACCESS_TOKEN to {env_path}.")
         except httpx.HTTPStatusError as exc:
             detail = extract_http_error_message(exc.response)
             if exc.response.status_code == 401:
@@ -169,10 +169,10 @@ def setup(
                 message = f"HTTP {exc.response.status_code} while getting access token"
                 if detail:
                     message = f"{message}: {detail}"
-            rprint(f"[red]{escape(message)}[/red]")
+            rprint(Text(message, style="red"))
             sys.exit(1)
         except httpx.HTTPError as exc:
-            rprint(f"[red]{escape(format_request_error(exc))}[/red]")
+            rprint(Text(format_request_error(exc), style="red"))
             sys.exit(1)
         except ValueError:
             rprint("[red]Invalid authentication response; no access token saved.[/red]")

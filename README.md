@@ -877,6 +877,7 @@ completed backup.
 ## Delete recipes
 
 Use indices from `kptncook list-recipes` or pass one or more `--oid` values.
+The CLI displays recipe titles, IDs and export paths literally, including square brackets.
 Previews deduplicate IDs with linear membership work, retaining first-occurrence
 order across indexes followed by explicit OIDs. Repeated IDs do not change
 missing-ID or invalid-index reporting.
