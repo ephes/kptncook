@@ -289,29 +289,38 @@ def get_kptncook_access_token():
     print_literal(f"Saved KPTNCOOK_ACCESS_TOKEN to {ENV_PATH}.")
 
 
+TitleFilter = Annotated[
+    str | None,
+    typer.Option("--title", help="Match part of the displayed title, ignoring case."),
+]
+
+
 @app.command(name="list-recipes")
-def list_recipes():
-    """
-    List all locally saved recipes.
-    """
+def list_recipes(title: TitleFilter = None) -> None:
+    """List locally saved recipes."""
     result = _run_or_exit(load_kptncook_recipes_from_repository)
     _print_repository_warnings(result.invalid_entries)
+    query = title.casefold() if title else ""
+    matched = False
     for num, recipe in enumerate(result.recipes):
-        title = (
+        displayed_title = (
             localized_fallback(
                 recipe.localized_title, language=get_settings().kptncook_lang
             )
             or "Unknown title"
         )
-        print_literal(f"{num} {title} {recipe.id.oid}")
+        if query and query not in displayed_title.casefold():
+            continue
+        print_literal(f"{num} {displayed_title} {recipe.id.oid}")
+        matched = True
+    if query and not matched:
+        rprint("No matching recipes.")
 
 
 @app.command(name="ls")
-def list_recipes_alias():
-    """
-    Alias for list-recipes.
-    """
-    list_recipes()
+def list_recipes_alias(title: TitleFilter = None) -> None:
+    """Alias for list-recipes."""
+    list_recipes(title)
 
 
 @app.command(name="discovery-screen")

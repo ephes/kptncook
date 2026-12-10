@@ -14,6 +14,8 @@ Unreleased
   the deletion confirmation preview and export results: no Rich markup, no
   line wrapping, and terminal control characters, including tabs, appear as
   visible escapes such as `\x0d`.
+- Filter locally saved recipes by displayed title with `list-recipes --title TEXT`
+  or `ls --title TEXT`.
 
 0.0.43 - 2026-12-09
 ===================

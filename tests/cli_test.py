@@ -54,18 +54,47 @@ def test_help_command_all_shows_every_command(capsys):
     assert output.count("Usage:") == len(kptncook.cli.registered_commands)
 
 
-def test_ls_alias_calls_list_recipes(monkeypatch):
-    cli_module = import_module("kptncook.cli")
-    called = {"value": False}
-
-    def fake_list_recipes():
-        called["value"] = True
-
-    monkeypatch.setattr(cli_module, "list_recipes", fake_list_recipes)
-
-    kptncook.list_recipes_alias()
-
-    assert called["value"] is True
+@pytest.mark.parametrize("command", ["list-recipes", "ls"])
+def test_local_title_filter(command, minimal, monkeypatch):
+    recipes = [
+        Recipe.model_validate(
+            dict(
+                minimal,
+                _id={"$oid": "first"},
+                localizedTitle={"de": "Suppe", "en": "Straße"},
+            )
+        ),
+        Recipe.model_validate(
+            dict(
+                minimal,
+                _id={"$oid": "second"},
+                localizedTitle={"en": "Die [rote] Straße"},
+            )
+        ),
+    ]
+    cli = import_module("kptncook.cli")
+    monkeypatch.setattr(cli.get_settings(), "kptncook_lang", "de")
+    monkeypatch.setattr(
+        cli,
+        "load_kptncook_recipes_from_repository",
+        lambda: RepositoryRecipesResult(
+            recipes=recipes,
+            invalid_entries=[
+                InvalidStoredRecipe(position=2, recipe_id="broken", reason="invalid")
+            ],
+        ),
+    )
+    for args, rows in [
+        ([], ["0 Suppe first", "1 Die [rote] Straße second"]),
+        (["--title", "RASS"], ["1 Die [rote] Straße second"]),
+        (["--title", "absent"], ["No matching recipes."]),
+    ]:
+        result = runner.invoke(cli.app, [command, *args])
+        assert result.exit_code == 0
+        assert "- broken: invalid" in result.output
+        assert result.output.splitlines()[-len(rows) :] == rows
+        if args:
+            assert "first" not in result.output
 
 
 def test_search_by_id_share_url_handles_http_error(monkeypatch):

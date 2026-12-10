@@ -139,6 +139,10 @@ accompany the link. A malformed identifier on a recognized share route is
 reported as an invalid share URL by the CLI, without searching the other URL
 segments for an ID. In other pasted text, short UIDs take precedence over
 OIDs when both are present.
+Use `kptncook ls --title "chili"` (or `list-recipes --title "chili"`) to search
+the displayed local titles by case-insensitive substring. Matching rows retain
+their list indices.
+
 Local single-recipe exports to Paprika, Tandoor and Markdown accept either the
 stored short UID or OID (including parsed recipe URLs). A missing selector
 match or multiple matching recipes produces an error; selection never fetches
