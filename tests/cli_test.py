@@ -35,8 +35,23 @@ def test_help_command_all_outputs_usage(capsys):
 
 
 def test_help_command_unknown_command_exits():
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="1"):
         kptncook.help_command(command="not-a-command", all_commands=False)
+
+
+def test_help_command_shows_only_the_selected_command(capsys):
+    kptncook.help_command(command="setup", all_commands=False)
+
+    output = capsys.readouterr().out
+    assert "Interactive setup for kptncook configuration." in output
+    assert "Commands" not in output
+
+
+def test_help_command_all_shows_every_command(capsys):
+    kptncook.help_command(command=None, all_commands=True)
+
+    output = capsys.readouterr().out
+    assert output.count("Usage:") == len(kptncook.cli.registered_commands)
 
 
 def test_ls_alias_calls_list_recipes(monkeypatch):

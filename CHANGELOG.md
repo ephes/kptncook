@@ -5,6 +5,8 @@ Unreleased
   direct calls to `delete_recipes` prompt before deleting by default.
   kptncook now requires Typer 0.16 or newer: older releases cannot register
   the annotated parameters or fail with current Click versions.
+  `kptncook help <command>` and `kptncook help --all` also work with Typer
+  releases that bundle their own Click.
 - Markdown front matter includes per-serving nutrition. The README lists all CLI
   commands, and a successful recipe lookup prints its ID once.
 - Updated the notebook development lock to nbconvert 7.17.2.

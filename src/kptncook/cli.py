@@ -4,7 +4,6 @@ import sys
 from collections.abc import Callable
 from typing import Annotated, NoReturn, Optional, ParamSpec, TypeVar
 
-import click
 import httpx
 import typer
 from rich import print as rprint
@@ -116,16 +115,18 @@ def help_command(
     Show help for the CLI or a specific command.
     """
     root_command = get_command(app)
-    root_ctx = click.Context(root_command)
-    if not isinstance(root_command, click.Group):
+    # Use the command's own context class and duck-type the group: newer Typer
+    # releases ship their own Click, whose classes differ from ``click``'s.
+    root_ctx = root_command.context_class(root_command)
+    commands = getattr(root_command, "commands", None)
+    if not isinstance(commands, dict):
         typer.echo(root_command.get_help(root_ctx))
         return
-    root_group = root_command
 
     if all_commands:
-        for name, cmd in root_group.commands.items():
+        for name, cmd in commands.items():
             typer.echo(
-                cmd.get_help(click.Context(cmd, info_name=name, parent=root_ctx))
+                cmd.get_help(cmd.context_class(cmd, info_name=name, parent=root_ctx))
             )
             typer.echo("")
         return
@@ -138,13 +139,15 @@ def help_command(
         )
         return
 
-    selected_command = root_group.commands.get(command)
+    selected_command = commands.get(command)
     if selected_command is None:
         _exit_with_error(f"Unknown command: {command}")
         return
     typer.echo(
         selected_command.get_help(
-            click.Context(selected_command, info_name=command, parent=root_ctx)
+            selected_command.context_class(
+                selected_command, info_name=command, parent=root_ctx
+            )
         )
     )
 
