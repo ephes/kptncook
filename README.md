@@ -141,8 +141,9 @@ segments for an ID. In other pasted text, short UIDs take precedence over
 OIDs when both are present.
 
 Use `kptncook ls --title "chili"` (or `list-recipes --title "chili"`) to search
-the displayed local titles by case-insensitive substring. Matching rows retain
-their list indices.
+the displayed local titles by case-insensitive substring, as shown (control
+characters as their visible escapes). Matching rows retain their list indices;
+when nothing matches, the command prints `No matching recipes.`
 
 Local single-recipe exports to Paprika, Tandoor and Markdown accept either the
 stored short UID or OID (including parsed recipe URLs). A missing selector

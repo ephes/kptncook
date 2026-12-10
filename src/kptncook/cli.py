@@ -50,7 +50,7 @@ from kptncook.services.workflows import (
     sync_with_mealie_result as sync_with_mealie_workflow,
 )
 from kptncook.setup import setup as setup_command
-from kptncook.terminal_output import print_literal
+from kptncook.terminal_output import escape_controls, print_literal
 
 # Typer releases up to at least 0.16 render frame locals in tracebacks by
 # default; locals can hold credentials, tokens and keyed URLs.
@@ -300,20 +300,21 @@ def list_recipes(title: TitleFilter = None) -> None:
     """List locally saved recipes."""
     result = _run_or_exit(load_kptncook_recipes_from_repository)
     _print_repository_warnings(result.invalid_entries)
-    query = title.casefold() if title else ""
+    query = None if title is None else title.casefold()
     matched = False
     for num, recipe in enumerate(result.recipes):
-        displayed_title = (
+        # Match the title exactly as it is displayed, control escapes included.
+        displayed_title = escape_controls(
             localized_fallback(
                 recipe.localized_title, language=get_settings().kptncook_lang
             )
             or "Unknown title"
         )
-        if query and query not in displayed_title.casefold():
+        if query is not None and query not in displayed_title.casefold():
             continue
         print_literal(f"{num} {displayed_title} {recipe.id.oid}")
         matched = True
-    if query and not matched:
+    if query is not None and not matched:
         rprint("No matching recipes.")
 
 

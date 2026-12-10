@@ -97,6 +97,32 @@ def test_local_title_filter(command, minimal, monkeypatch):
             assert "first" not in result.output
 
 
+def test_local_title_filter_matches_displayed_text(minimal, monkeypatch):
+    recipe = Recipe.model_validate(
+        dict(minimal, _id={"$oid": "tab"}, localizedTitle={"de": "A\tB"})
+    )
+    cli = import_module("kptncook.cli")
+    monkeypatch.setattr(cli.get_settings(), "kptncook_lang", "de")
+    loaded = {"recipes": [recipe]}
+    monkeypatch.setattr(
+        cli,
+        "load_kptncook_recipes_from_repository",
+        lambda: RepositoryRecipesResult(recipes=loaded["recipes"], invalid_entries=[]),
+    )
+
+    result = runner.invoke(cli.app, ["ls", "--title", "a\\x09b"])
+    assert result.exit_code == 0
+    assert result.output.splitlines() == ["0 A\\x09B tab"]
+
+    loaded["recipes"] = []
+    empty = runner.invoke(cli.app, ["list-recipes", "--title", ""])
+    assert empty.exit_code == 0
+    assert empty.output.splitlines() == ["No matching recipes."]
+    unfiltered = runner.invoke(cli.app, ["list-recipes"])
+    assert unfiltered.exit_code == 0
+    assert unfiltered.output == ""
+
+
 def test_search_by_id_share_url_handles_http_error(monkeypatch):
     def fake_get(*_args, **_kwargs):
         raise httpx.HTTPError("boom")
