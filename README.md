@@ -128,6 +128,8 @@ Commands:
   export-recipes-to-markdown  Export one recipe or all recipes to Markdown files.
 ```
 
+The CLI displays recipe titles, IDs and export paths literally, including square brackets.
+
 Recipe IDs can be short share UIDs or 24 ASCII hexadecimal characters (case
 insensitive). Recognized KptnCook recipe share URLs use the UID or OID in the
 final path segment, with its original case. Query strings and fragments can
@@ -877,7 +879,6 @@ completed backup.
 ## Delete recipes
 
 Use indices from `kptncook list-recipes` or pass one or more `--oid` values.
-The CLI displays recipe titles, IDs and export paths literally, including square brackets.
 Previews deduplicate IDs with linear membership work, retaining first-occurrence
 order across indexes followed by explicit OIDs. Repeated IDs do not change
 missing-ID or invalid-index reporting.

@@ -101,8 +101,8 @@ def test_list_recipes_renders_invalid_repository_warning(monkeypatch, capsys, mi
             invalid_entries=[
                 InvalidStoredRecipe(
                     position=2,
-                    recipe_id="broken",
-                    reason="steps: Field required",
+                    recipe_id="[bold]broken[/bold]",
+                    reason="steps: [/oops]",
                 )
             ],
         ),
@@ -113,7 +113,7 @@ def test_list_recipes_renders_invalid_repository_warning(monkeypatch, capsys, mi
     output = capsys.readouterr().out
     assert "Warning:" in output
     assert "skipped 1 invalid stored recipe" in output
-    assert "- broken: steps: Field required" in output
+    assert "- [bold]broken[/bold]: steps: [/oops]" in output
     assert "Minimal Recipe" in output
 
 
