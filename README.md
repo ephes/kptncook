@@ -130,7 +130,7 @@ Commands:
 
 The CLI displays recipe titles, IDs and export paths literally, including square
 brackets, without wrapping long lines. Terminal control characters, including
-tabs, appear as visible escapes such as `\x0d`.
+tabs but not newlines, appear as visible escapes such as `\x0d`.
 
 Recipe IDs can be short share UIDs or 24 ASCII hexadecimal characters (case
 insensitive). Recognized KptnCook recipe share URLs use the UID or OID in the
@@ -142,7 +142,7 @@ OIDs when both are present.
 
 Use `kptncook ls --title "chili"` (or `list-recipes --title "chili"`) to search
 the displayed local titles by case-insensitive substring, as shown (control
-characters as their visible escapes). Matching rows retain their list indices;
+characters other than newlines as their visible escapes). Matching rows retain their list indices;
 when nothing matches, the command prints `No matching recipes.`
 
 Local single-recipe exports to Paprika, Tandoor and Markdown accept either the

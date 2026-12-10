@@ -12,8 +12,8 @@ Unreleased
 - Updated the notebook development lock to nbconvert 7.17.2.
 - Display titles, IDs, warnings and paths literally in CLI output, including
   the deletion confirmation preview and export results: no Rich markup, no
-  line wrapping, and terminal control characters, including tabs, appear as
-  visible escapes such as `\x0d`.
+  line wrapping, and terminal control characters other than newlines,
+  including tabs, appear as visible escapes such as `\x0d`.
 - Filter locally saved recipes by displayed title with `list-recipes --title TEXT`
   or `ls --title TEXT`.
 - Export one or all local recipes to Tandoor without downloading images using
