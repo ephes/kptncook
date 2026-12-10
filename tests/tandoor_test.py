@@ -3,6 +3,12 @@ import tempfile
 import zipfile
 
 import httpx
+import pytest
+from typer.testing import CliRunner
+
+from kptncook.cli import app
+from kptncook.services import workflows
+from kptncook.services.repository import RepositoryRecipesResult
 
 from kptncook.config import get_settings
 from kptncook.models import Recipe
@@ -394,3 +400,54 @@ def test_batch_omits_unnamed_main_ingredients(minimal, tmp_path, monkeypatch, ca
             f"Skipping Tandoor main ingredient row {row} in recipe {recipe.id.oid}"
             in caplog.text
         )
+
+
+@pytest.mark.parametrize("selected", [True, False])
+def test_local_export_without_cover(selected, minimal, tmp_path, monkeypatch, mocker):
+    monkeypatch.chdir(tmp_path)
+    recipes = [
+        Recipe.model_validate(dict(minimal, _id={"$oid": char * 24}))
+        for char in ("a", "b")
+    ]
+    oid = recipes[0].id.oid
+    selection = [recipes[0]] if selected else recipes
+    loader = mocker.patch.object(
+        workflows,
+        "load_recipe_from_repository_by_id"
+        if selected
+        else "load_kptncook_recipes_from_repository",
+        return_value=RepositoryRecipesResult(selection, []),
+    )
+    download = mocker.patch("kptncook.tandoor.download_image", return_value=b"cover")
+    with_images = workflows.export_recipes_to_tandoor(oid if selected else None)
+    assert download.call_count == len(selection)
+    download.reset_mock()
+    download.side_effect = AssertionError("unexpected download")
+    lookup = mocker.patch.object(
+        Recipe,
+        "get_image_url",
+        side_effect=AssertionError("unexpected image URL lookup"),
+    )
+    result = CliRunner().invoke(
+        app, ["export-recipes-to-tandoor", "--no-images", *([oid] if selected else [])]
+    )
+    assert result.exit_code == 0, result.output
+    if selected:
+        loader.assert_called_with(oid)
+    else:
+        loader.assert_called_with()
+    download.assert_not_called()
+    lookup.assert_not_called()
+    offline = [p for p in tmp_path.glob("*.zip") if p.name not in with_images]
+    assert len(offline) == len(selection)
+    expected = set()
+    for name in with_images:
+        with zipfile.ZipFile(name) as archive:
+            assert archive.read("image.jpg") == b"cover"
+            expected.add(archive.read("recipe.json"))
+    for path in offline:
+        assert path.name in result.output.replace("\n", "")
+        with zipfile.ZipFile(path) as archive:
+            assert archive.namelist() == ["recipe.json"]
+            expected.remove(archive.read("recipe.json"))
+    assert not expected

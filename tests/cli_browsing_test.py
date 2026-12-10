@@ -364,7 +364,7 @@ def test_export_dispatch_and_output(mocker, format_name, recipe_id):
         elif name == "paprika" and name == format_name:
             workflow.assert_called_once_with(recipe_id, False)
         elif name == format_name:
-            workflow.assert_called_once_with(recipe_id)
+            workflow.assert_called_once_with(recipe_id, include_images=True)
         else:
             workflow.assert_not_called()
     assert "Warning:" in result.output

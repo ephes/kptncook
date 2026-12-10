@@ -607,6 +607,10 @@ the recipe id and then a counter are appended (`Title-<recipe id>.md`,
 `Title-<recipe id>-2.md`). Complete notes are published without replacing files, so concurrent exports
 retain distinct names. Command output lists the actual paths.
 
+Use `kptncook export-recipes-to-tandoor --no-images [ID]` to export from the
+local collection without downloading covers. Each ZIP contains only
+`recipe.json`. Omit the ID to export every locally saved recipe.
+
 The Paprika and Tandoor exports write their files into the current directory
 and never overwrite an existing file. If the preferred name (the asciified
 recipe title, or `allrecipes.paprikarecipes` for a Paprika export of several

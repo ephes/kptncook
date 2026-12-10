@@ -937,7 +937,9 @@ def export_recipes_to_paprika(recipe_id: str | None) -> str:
     return export_recipes_to_paprika_result(recipe_id).filename
 
 
-def export_recipes_to_tandoor_result(recipe_id: str | None) -> TandoorExportResult:
+def export_recipes_to_tandoor_result(
+    recipe_id: str | None, *, include_images: bool = True
+) -> TandoorExportResult:
     repository_result = (
         load_recipe_from_repository_by_id(recipe_id)
         if recipe_id
@@ -950,13 +952,19 @@ def export_recipes_to_tandoor_result(recipe_id: str | None) -> TandoorExportResu
         if len(recipes) > 1:
             raise UserFacingError("More than one recipe found with that ID.")
     return TandoorExportResult(
-        filenames=TandoorExporter().export(recipes=recipes),
+        filenames=TandoorExporter(include_images=include_images).export(
+            recipes=recipes
+        ),
         invalid_repository_entries=repository_result.invalid_entries,
     )
 
 
-def export_recipes_to_tandoor(recipe_id: str | None) -> list[str]:
-    return export_recipes_to_tandoor_result(recipe_id).filenames
+def export_recipes_to_tandoor(
+    recipe_id: str | None, *, include_images: bool = True
+) -> list[str]:
+    return export_recipes_to_tandoor_result(
+        recipe_id, include_images=include_images
+    ).filenames
 
 
 def export_recipes_to_markdown_result(

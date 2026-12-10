@@ -81,7 +81,11 @@ def recipes(minimal):
 @pytest.mark.parametrize("uncertain", [False, True])
 def test_tandoor_batch_receipts_and_cli(recipes, tmp_path, monkeypatch, uncertain):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(TandoorExporter, "get_cover_image_bytes", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        TandoorExporter,
+        "get_cover_image_bytes",
+        lambda *a, **kw: pytest.fail("unexpected cover lookup"),
+    )
     link = os.link
 
     def publish(src, dst, **kwargs):
@@ -98,15 +102,15 @@ def test_tandoor_batch_receipts_and_cli(recipes, tmp_path, monkeypatch, uncertai
     cli = importlib.import_module("kptncook.cli")
     errors = []
 
-    def run(recipe_id):
+    def run(recipe_id, *, include_images):
         try:
-            TandoorExporter().export(recipes)
+            TandoorExporter(include_images=include_images).export(recipes)
         except UserFacingError as exc:
             errors.append(exc)
             raise
 
     monkeypatch.setattr(cli, "export_recipes_to_tandoor_workflow", run)
-    result = CliRunner().invoke(cli.app, ["export-recipes-to-tandoor"])
+    result = CliRunner().invoke(cli.app, ["export-recipes-to-tandoor", "--no-images"])
     assert result.exit_code == 1
     assert result.output.count("Recipe_0.zip") == 1
     [error] = errors

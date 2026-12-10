@@ -45,6 +45,9 @@ logger = logging.getLogger(__name__)
 
 
 class TandoorExporter:
+    def __init__(self, *, include_images: bool = True) -> None:
+        self.include_images = include_images
+
     def export(self, recipes: list[Recipe]) -> list[str]:
         validate_export_batch_size(len(recipes))
         for recipe in recipes:
@@ -71,7 +74,6 @@ class TandoorExporter:
         validate_export_id(recipe.id.oid)
         filename = self.get_export_filename(recipe=recipe)
         payload = self.get_recipe_payload(recipe=recipe)
-        image_bytes = self.get_cover_image_bytes(recipe=recipe, budget=budget)
         scratch = tempfile.TemporaryDirectory()
         try:
             zip_path = Path(scratch.name) / filename
@@ -81,8 +83,10 @@ class TandoorExporter:
                     json.dumps(payload, ensure_ascii=False, indent=2),
                 )
             ]
-            if image_bytes is not None:
-                entries.append(("image.jpg", image_bytes))
+            if self.include_images:
+                image_bytes = self.get_cover_image_bytes(recipe=recipe, budget=budget)
+                if image_bytes is not None:
+                    entries.append(("image.jpg", image_bytes))
             write_zip(zip_path, entries, budget=budget)
             target = move_to_free_target(
                 zip_path,

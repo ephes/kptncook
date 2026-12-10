@@ -619,11 +619,21 @@ def export_recipes_to_paprika(
 
 
 @app.command(name="export-recipes-to-tandoor")
-def export_recipes_to_tandoor(_id: Annotated[OptionalId, typer.Argument()] = None):
+def export_recipes_to_tandoor(
+    _id: Annotated[OptionalId, typer.Argument()] = None,
+    no_images: Annotated[
+        bool,
+        typer.Option(
+            "--no-images", help="Skip cover downloads and export only recipe.json."
+        ),
+    ] = False,
+):
     """
     Export one recipe or all recipes to Tandoor.
     """
-    result = _run_or_exit(export_recipes_to_tandoor_workflow, _id)
+    result = _run_or_exit(
+        export_recipes_to_tandoor_workflow, _id, include_images=not no_images
+    )
     _print_repository_warnings(result.invalid_repository_entries)
     print_literal(
         "\n The data was exported to '%s'. Open the export file with Tandoor.\n"
