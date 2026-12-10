@@ -301,6 +301,7 @@ def test_markdown_frontmatter_roundtrips_strings(synthetic_recipe, monkeypatch):
         "title",
         "date",
         "servings",
+        "nutritionPerServing",
         "prepTime",
         "author",
         "link",
