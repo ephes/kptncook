@@ -12,14 +12,15 @@ import unicodedata
 from rich import get_console
 from rich.text import Text
 
-_KEPT_CONTROLS = frozenset("\n\t")
-
 
 def escape_controls(message: str) -> str:
-    """Replace control characters other than newline and tab with escapes."""
+    """Replace control characters other than newline with visible escapes.
+
+    Tabs are escaped too: Rich would otherwise expand them to spaces.
+    """
     return "".join(
         char
-        if char in _KEPT_CONTROLS or unicodedata.category(char) != "Cc"
+        if char == "\n" or unicodedata.category(char) != "Cc"
         else f"\\x{ord(char):02x}"
         for char in message
     )

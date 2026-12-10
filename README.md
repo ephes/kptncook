@@ -129,8 +129,8 @@ Commands:
 ```
 
 The CLI displays recipe titles, IDs and export paths literally, including square
-brackets, without wrapping long lines. Terminal control characters appear as
-visible escapes such as `\x0d`.
+brackets, without wrapping long lines. Terminal control characters, including
+tabs, appear as visible escapes such as `\x0d`.
 
 Recipe IDs can be short share UIDs or 24 ASCII hexadecimal characters (case
 insensitive). Recognized KptnCook recipe share URLs use the UID or OID in the
@@ -309,7 +309,7 @@ header values. A failed KptnCook request (for example an HTTP 500 during
 `kptncook-today`, `save-todays-recipes` or `sync`) ends with a short
 `HTTP <status> while ...` or `Request failed: <category>` error, never with a
 traceback naming the keyed request URL, and tracebacks never show local
-variables on any supported Typer release (`typer >= 0.12.4`).
+variables on any supported Typer release (`typer >= 0.16`).
 
 Mealie recipe slugs are admitted as single route components: nonempty Unicode
 letters/numbers, hyphens and underscores only, percent-encoded when building
