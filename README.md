@@ -114,7 +114,7 @@ Commands:
   sync                        Fetch today's recipes, save them to disk and sync them with Mealie.
   backup-favorites            Store kptncook favorites in local repository.
   kptncook-access-token       Fetch and save the KptnCook access token.
-  list-recipes                List all locally saved recipes.
+  list-recipes                List locally saved recipes.
   ls                          Alias for list-recipes.
   discovery-screen            List discovery screen lists and quick search entries.
   discovery-list              List recipes from a discovery list.
@@ -139,6 +139,7 @@ accompany the link. A malformed identifier on a recognized share route is
 reported as an invalid share URL by the CLI, without searching the other URL
 segments for an ID. In other pasted text, short UIDs take precedence over
 OIDs when both are present.
+
 Use `kptncook ls --title "chili"` (or `list-recipes --title "chili"`) to search
 the displayed local titles by case-insensitive substring. Matching rows retain
 their list indices.
