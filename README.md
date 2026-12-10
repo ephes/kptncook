@@ -139,9 +139,6 @@ Local single-recipe exports to Paprika, Tandoor and Markdown accept either the
 stored short UID or OID (including parsed recipe URLs). A missing selector
 match or multiple matching recipes produces an error; selection never fetches
 from the network.
-Python callers can omit optional CLI arguments. Calling `delete_recipes([0], [])`
-prompts for confirmation unless the caller passes `force=True`.
-
 Selected OID/UID lookups read one raw repository snapshot and validate full
 recipe models only for matching identities. Warnings concern malformed matching
 records and retain their original store positions; unrelated malformed recipes
@@ -308,7 +305,7 @@ header values. A failed KptnCook request (for example an HTTP 500 during
 `kptncook-today`, `save-todays-recipes` or `sync`) ends with a short
 `HTTP <status> while ...` or `Request failed: <category>` error, never with a
 traceback naming the keyed request URL, and tracebacks never show local
-variables on any supported Typer release (`typer >= 0.6`).
+variables on any supported Typer release (`typer >= 0.9`).
 
 Mealie recipe slugs are admitted as single route components: nonempty Unicode
 letters/numbers, hyphens and underscores only, percent-encoded when building
@@ -888,6 +885,9 @@ $ kptncook delete-recipes 0 2
 $ kptncook delete-recipes --oid 635a68635100007500061cd7 --oid 635a68635100007500061cd8
 $ kptncook delete-recipes 0 --force
 ```
+
+Python callers can omit optional CLI arguments. Calling `delete_recipes([0], [])`
+prompts for confirmation unless the caller passes `force=True`.
 
 The preview and selected store records come from one snapshot. After confirmation,
 the writer lock protects a comparison of each still-present selected record with

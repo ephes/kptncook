@@ -2,7 +2,8 @@ Unreleased
 ==========
 
 - Exported CLI functions now use ordinary Python defaults. In particular,
-  direct calls to `delete_recipes` prompt before deleting by default.
+  direct calls to `delete_recipes` prompt before deleting by default. CLI
+  parameter annotations require Typer 0.9 or newer.
 
 0.0.43 - 2026-12-09
 ===================
