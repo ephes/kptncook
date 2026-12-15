@@ -1,22 +1,46 @@
 # AGENTS.md (kptncook)
 
+Unofficial Python CLI (Typer) for KptnCook recipes: today's picks, dailies,
+discovery, ingredient search, favorites backup, local JSON storage, Mealie sync,
+and exports to Paprika, Tandoor, and Markdown. Pre-alpha and looking for
+maintainers: favor stability over new features, preserve backward
+compatibility, and document any API discoveries.
+
 ## Project structure
-- `src/kptncook/`: CLI entrypoint, API clients, models, exporters.
-- `tests/`: pytest suite and fixtures.
-- `notebooks/`: exploratory notebooks (not part of test runs).
-- `README.md`, `CHANGELOG.md`: user docs and release notes.
+- `src/kptncook/`: package. `cli.py` defines the Typer app (exposed as
+  `kptncook:cli`); `api.py` KptnCook client; `models.py` Pydantic models;
+  `config.py` settings; `repositories.py` local JSON store; `mealie.py`,
+  `paprika.py`, `tandoor.py`, `markdown_exporter.py` sync/exporters;
+  `services/` discovery/workflow logic; `release.py` release helper.
+- `src/kptncook_setup/`: standalone `kptncook-setup` entry point.
+- `tests/`: pytest suite (`conftest.py`, `tests/fixtures/`); mock HTTP for API
+  clients.
+- `notebooks/`: exploratory notebooks (excluded from ruff and test runs).
+- `scripts/audit_python.py`: dependency audit (run by CI).
+- Local data: `~/.kptncook/kptncook.json` and `~/.kptncook/.env`
+  (directory overridable via `KPTNCOOK_HOME`). See `README.md#environment`.
 
 ## Build, test, and development commands
 - Install deps: `uv sync` (or `just install`).
 - Lint/format: `just lint` (ruff format + ruff check).
-- Type checks: `just typecheck` (mypy).
-- Tests: `just test` or `just test-one tests/test_file.py::TestClass::test_case`.
-- Git hooks: `uv run prek install -f`.
-- Before declaring work done, `just lint`, `just typecheck`, and `just test` must pass.
+- Type checks: `just typecheck` (mypy on `src`).
+- Tests: `just test` (`uv run pytest`) or
+  `just test-one tests/test_file.py::TestClass::test_case`.
+- All gates: `just check` (lint, typecheck, test). These must pass before
+  declaring work done.
+- Git hooks: `uv run prek install -f` (prek runs `.pre-commit-config.yaml`);
+  update revisions with `just update-hooks`.
+- CI (`.github/workflows/ci.yml`) runs only on manual `workflow_dispatch`:
+  dependency audit plus `just lint`, `just typecheck`, `just test`.
+- `tests/mealie_integration_test.py` is skipped by default and must only ever
+  target a disposable Mealie instance (`MEALIE_TEST_URL`, `MEALIE_TEST_TOKEN`,
+  `MEALIE_TEST_DISPOSABLE=1`); see `README.md#disposable-mealie-integration-tests`.
 
 ## Coding style
-- Python 3.10+ with type hints for public interfaces.
-- Ruff handles formatting and linting; prefer minimal, focused changes.
+- Python 3.10+ with type hints for public interfaces; Pydantic for data
+  validation. New CLI commands go in `cli.py`.
+- Ruff handles formatting and linting; prefer minimal, focused changes that
+  follow existing patterns.
 
 ## Storage and export contracts
 - Store JSON must have unique object members at every nesting level.
@@ -31,35 +55,15 @@
   and preserve visible files after uncertain publication.
 - Regressions use disposable local stores and synthetic recipes only.
 
-## Documentation
+## Documentation and releases
 - Update `CHANGELOG.md` for user-visible changes.
-- Release process: see `README.md#release-process`.
-- Files in `specs/` are ephemeral and for local consumption only. Do not track or commit them.
+- Release process: `README.md#release-process` (`just release-prepare`,
+  `just release-notes`, `just release-draft`).
+- Publishing: always `just clean-build` and `uv build` before
+  `uv publish`; `uv publish` uploads whatever is in `dist/`
+  (`README.md#publish-packages`).
+- Files in `specs/` are ephemeral and for local consumption only. Do not track
+  or commit them.
 
 ## Commits and push
 - Do not run `git commit` or `git push` unless the user explicitly asks.
-
-## Landing the Plane (Session Completion)
-
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
-
-**MANDATORY WORKFLOW:**
-
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
-
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
