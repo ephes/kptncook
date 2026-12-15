@@ -18,6 +18,13 @@ Unreleased
   or `ls --title TEXT`.
 - Export one or all local recipes to Tandoor without downloading images using
   `export-recipes-to-tandoor --no-images`.
+- `export-recipes-to-paprika --per-recipe` writes one `.paprikarecipes` file
+  per recipe instead of one combined archive (proposed in #94).
+- `export-recipes-to-paprika --only-new` skips recipes already exported by an
+  earlier `--only-new` run, so re-imports no longer overwrite edits made in
+  Paprika. The history is `paprika_exported.json` in the kptncook directory;
+  delete it to start over. Exports without `--only-new` neither read nor write
+  it (proposed in #94).
 
 0.0.43 - 2026-12-09
 ===================

@@ -607,16 +607,58 @@ def export_recipes_to_paprika(
             ),
         ),
     ] = False,
+    per_recipe: Annotated[
+        bool,
+        typer.Option(
+            "--per-recipe",
+            help=(
+                "Write one .paprikarecipes file per recipe instead of one "
+                "combined archive."
+            ),
+        ),
+    ] = False,
+    only_new: Annotated[
+        bool,
+        typer.Option(
+            "--only-new",
+            help=(
+                "Skip recipes already exported by an earlier --only-new run. "
+                "The history is paprika_exported.json in the kptncook directory; "
+                "delete it to start over."
+            ),
+        ),
+    ] = False,
 ):
     """
     Export one recipe or all recipes to Paprika app.
     """
-    result = _run_or_exit(export_recipes_to_paprika_workflow, _id, full_size_photos)
-    _print_repository_warnings(result.invalid_repository_entries)
-    print_literal(
-        "\n The data was exported to '%s'. Open the export file with the Paprika App.\n"
-        % result.filename
+    result = _run_or_exit(
+        export_recipes_to_paprika_workflow,
+        _id,
+        full_size_photos,
+        per_recipe=per_recipe,
+        only_new=only_new,
     )
+    _print_repository_warnings(result.invalid_repository_entries)
+    if result.skipped_count:
+        print_literal(
+            f"Skipped {result.skipped_count} recipe(s) already exported to Paprika."
+        )
+    if not result.filenames and (only_new or per_recipe):
+        print_literal(
+            "No %srecipes to export; no file was written."
+            % ("new " if only_new else "")
+        )
+    elif per_recipe:
+        print_literal(
+            "\n %d recipe(s) were exported to:\n %s\n Open the export files with "
+            "the Paprika App.\n" % (len(result.filenames), "\n ".join(result.filenames))
+        )
+    else:
+        print_literal(
+            "\n The data was exported to '%s'. Open the export file with the "
+            "Paprika App.\n" % result.filename
+        )
 
 
 @app.command(name="export-recipes-to-tandoor")

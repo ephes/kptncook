@@ -15,7 +15,8 @@ import logging
 import os
 import uuid
 import tempfile
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path, PurePath
 from typing import Any
@@ -109,49 +110,25 @@ class PaprikaExporter:
         self.full_size_photos = full_size_photos
 
     def export(self, recipes: list[Recipe]) -> str:
-        validate_export_batch_size(len(recipes))
-        for recipe in recipes:
-            recipe.validate_scaled_quantities()
-            validate_export_id(recipe.id.oid)
-        # Retain only recipe references, with the same last-identity-wins policy
-        # as get_export_data; serialized covers/JSON live for one recipe only.
-        unique = {recipe.id.oid: recipe for recipe in recipes}
+        unique = self._admit_batch(recipes)
         filename = self.get_export_filename(export_data=unique, recipes=recipes)
         budget = ExportBudget()
         index = -1
         failed_recipe_id = "archive"
-        scratch = tempfile.TemporaryDirectory()
         try:
-            tmp_dir = Path(scratch.name)
-            entries = []
-            for index, (identifier, recipe) in enumerate(unique.items()):
-                failed_recipe_id = identifier
-                path = tmp_dir / f"recipe_{identifier}.paprikarecipe"
-                data = self.get_recipe_as_json_string(recipe, budget=budget).encode(
-                    "utf-8"
+            with self._staging_directory() as tmp_dir:
+                entries = []
+                for index, (identifier, recipe) in enumerate(unique.items()):
+                    failed_recipe_id = identifier
+                    entries.append(
+                        self._stage_member(tmp_dir, identifier, recipe, budget)
+                    )
+                failed_recipe_id = "archive"
+                # never overwrite an existing export; pick a free name instead
+                disambiguator = recipes[0].id.oid if len(unique) == 1 else None
+                target = self._publish_archive(
+                    tmp_dir, entries, filename, disambiguator, budget
                 )
-                budget.charge_output(len(data))
-                with path.open("wb") as output:
-                    with gzip.GzipFile(
-                        filename=str(path),
-                        mode="wb",
-                        fileobj=BudgetedWriter(output, budget),
-                    ) as compressed:
-                        compressed.write(data)
-                entries.append((path.name, path))
-            filename_full_path = tmp_dir / filename
-            failed_recipe_id = "archive"
-            write_zip(filename_full_path, entries, budget=budget)
-            # never overwrite an existing export; pick a free name instead
-            disambiguator = recipes[0].id.oid if len(unique) == 1 else None
-            target = move_to_free_target(
-                source=filename_full_path,
-                directory=Path.cwd(),
-                stem=Path(filename).stem,
-                extension=Path(filename).suffix,
-                disambiguator=disambiguator,
-                budget=budget,
-            )
         except (ExportLimitError, ExportPublicationUncertain) as exc:
             # Paprika publishes one archive: staged recipes are not receipts.
             raise BatchExportError(
@@ -161,6 +138,67 @@ class PaprikaExporter:
                 exc,
                 unpublished_count=len(unique),
             ) from exc
+        return target.name
+
+    def export_per_recipe(
+        self,
+        recipes: list[Recipe],
+        *,
+        on_published: Callable[[str], None] | None = None,
+    ) -> list[str]:
+        """Publish one single-recipe archive per recipe, in order.
+
+        Names follow the single-recipe export. ``on_published`` runs with the
+        recipe ID after each archive is published; its failure stops the batch
+        and the published archive stays a completed receipt.
+        """
+        unique = self._admit_batch(recipes)
+        budget = ExportBudget()
+        published: list[Path] = []
+        for index, (identifier, recipe) in enumerate(unique.items()):
+            remaining = len(unique) - index - 1
+            try:
+                with self._staging_directory() as tmp_dir:
+                    entry = self._stage_member(tmp_dir, identifier, recipe, budget)
+                    target = self._publish_archive(
+                        tmp_dir,
+                        [entry],
+                        self.get_export_filename(
+                            export_data={identifier: recipe}, recipes=[recipe]
+                        ),
+                        identifier,
+                        budget,
+                    )
+            except Exception as exc:
+                raise BatchExportError(published, identifier, remaining, exc) from exc
+            published.append(target)
+            if on_published is not None:
+                try:
+                    on_published(identifier)
+                except Exception as exc:
+                    raise BatchExportError(
+                        published,
+                        identifier,
+                        remaining,
+                        exc,
+                        unpublished_count=remaining,
+                    ) from exc
+        return [path.name for path in published]
+
+    def _admit_batch(self, recipes: list[Recipe]) -> dict[str, Recipe]:
+        validate_export_batch_size(len(recipes))
+        for recipe in recipes:
+            recipe.validate_scaled_quantities()
+            validate_export_id(recipe.id.oid)
+        # Retain only recipe references, with the same last-identity-wins policy
+        # as get_export_data; serialized covers/JSON live for one recipe only.
+        return {recipe.id.oid: recipe for recipe in recipes}
+
+    @contextmanager
+    def _staging_directory(self) -> Iterator[Path]:
+        scratch = tempfile.TemporaryDirectory()
+        try:
+            yield Path(scratch.name)
         finally:
             try:
                 scratch.cleanup()
@@ -169,7 +207,40 @@ class PaprikaExporter:
                     logger.warning(
                         "Could not clean up Paprika staging directory %s", scratch.name
                     )
-        return target.name
+
+    def _stage_member(
+        self, tmp_dir: Path, identifier: str, recipe: Recipe, budget: ExportBudget
+    ) -> tuple[str, Path]:
+        path = tmp_dir / f"recipe_{identifier}.paprikarecipe"
+        data = self.get_recipe_as_json_string(recipe, budget=budget).encode("utf-8")
+        budget.charge_output(len(data))
+        with path.open("wb") as output:
+            with gzip.GzipFile(
+                filename=str(path),
+                mode="wb",
+                fileobj=BudgetedWriter(output, budget),
+            ) as compressed:
+                compressed.write(data)
+        return path.name, path
+
+    def _publish_archive(
+        self,
+        tmp_dir: Path,
+        entries: list[tuple[str, Path]],
+        filename: str,
+        disambiguator: str | None,
+        budget: ExportBudget,
+    ) -> Path:
+        filename_full_path = tmp_dir / filename
+        write_zip(filename_full_path, entries, budget=budget)
+        return move_to_free_target(
+            source=filename_full_path,
+            directory=Path.cwd(),
+            stem=Path(filename).stem,
+            extension=Path(filename).suffix,
+            disambiguator=disambiguator,
+            budget=budget,
+        )
 
     def get_export_filename(
         self, export_data: dict[str, Any], recipes: list[Recipe]

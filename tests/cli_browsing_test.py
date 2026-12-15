@@ -317,7 +317,7 @@ def test_paprika_full_size_photos_flag_reaches_workflow(mocker):
     )
     result = runner.invoke(cli.app, ["export-recipes-to-paprika", "--full-size-photos"])
     assert result.exit_code == 0, result.output
-    workflow.assert_called_once_with(None, True)
+    workflow.assert_called_once_with(None, True, per_recipe=False, only_new=False)
 
 
 def test_paprika_python_call_does_not_opt_in_to_full_size_photos(mocker):
@@ -331,7 +331,9 @@ def test_paprika_python_call_does_not_opt_in_to_full_size_photos(mocker):
         return_value=PaprikaExportResult("synthetic.paprikarecipes", []),
     )
     kptncook.export_recipes_to_paprika("000000000000000000000001")
-    workflow.assert_called_once_with("000000000000000000000001", False)
+    workflow.assert_called_once_with(
+        "000000000000000000000001", False, per_recipe=False, only_new=False
+    )
 
 
 @pytest.mark.parametrize("format_name", EXPORT_FORMATS)
@@ -362,7 +364,9 @@ def test_export_dispatch_and_output(mocker, format_name, recipe_id):
         if name == "markdown" and name == format_name:
             workflow.assert_called_once_with(recipe_id, 2)
         elif name == "paprika" and name == format_name:
-            workflow.assert_called_once_with(recipe_id, False)
+            workflow.assert_called_once_with(
+                recipe_id, False, per_recipe=False, only_new=False
+            )
         elif name == format_name:
             workflow.assert_called_once_with(recipe_id, include_images=True)
         else:

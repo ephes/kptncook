@@ -612,6 +612,35 @@ Use `kptncook export-recipes-to-tandoor --no-images [ID]` to export from the
 local collection without downloading covers. Each ZIP contains only
 `recipe.json`. Omit the ID to export every locally saved recipe.
 
+`kptncook export-recipes-to-paprika --per-recipe` writes one `.paprikarecipes`
+file per recipe instead of one combined archive, named like a single-recipe
+export. If a file stops the batch, the files written before it remain and are
+listed as completed exports.
+
+`kptncook export-recipes-to-paprika --only-new` skips recipes that an earlier
+`--only-new` run already exported, so a routine
+
+```bash
+kptncook backup-favorites
+kptncook export-recipes-to-paprika --per-recipe --only-new
+```
+
+exports only the saved recipes (favorites or recipes saved by other commands)
+that no earlier `--only-new` run exported. Re-importing a recipe replaces it in
+Paprika, including edits made there, so skipping exported recipes keeps those
+edits. The history is `paprika_exported.json` in the kptncook directory
+(`KPTNCOOK_HOME`, by default `~/.kptncook`); only `--only-new` runs read or
+write it. The first `--only-new` run therefore exports every saved recipe.
+Delete the file to start over. The command reports how many recipes it
+skipped; if nothing is new, it writes no file. To send a recorded recipe
+again, export it by ID without `--only-new` (an ID together with `--only-new`
+is refused). A recipe is recorded once its file is published: with
+`--per-recipe` after each file, otherwise after the combined archive. An export
+whose publication is uncertain is not recorded. Concurrent `--only-new` runs
+wait up to 30 seconds for each other, then stop with an error. An invalid
+history is refused and left unchanged; if the history cannot be updated after
+an export, the command names the written export and fails.
+
 The Paprika and Tandoor exports write their files into the current directory
 and never overwrite an existing file. If the preferred name (the asciified
 recipe title, or `allrecipes.paprikarecipes` for a Paprika export of several

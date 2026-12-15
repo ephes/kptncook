@@ -47,6 +47,12 @@ from kptncook.mealie import (
 )
 from kptncook.models import QuantityScaleError, Recipe, localized_fallback
 from kptncook.paprika import PaprikaExporter
+from kptncook.paprika_history import (
+    PaprikaExportHistory,
+    PaprikaHistoryError,
+    PaprikaHistoryPublishedError,
+    open_export_history,
+)
 from kptncook.password_manager import get_credentials
 from kptncook.repositories import RecipeInDb
 from kptncook.services.discovery import (
@@ -124,8 +130,13 @@ class DeleteSelectionResult:
 
 @dataclass(frozen=True)
 class PaprikaExportResult:
+    """``filename`` is the first written file ("" when nothing was written);
+    ``filenames`` lists every file, one per recipe with ``per_recipe``."""
+
     filename: str
     invalid_repository_entries: list[InvalidStoredRecipe]
+    filenames: list[str] = field(default_factory=list)
+    skipped_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -912,7 +923,32 @@ def get_recipe_by_id(id_: str):
 
 
 def export_recipes_to_paprika_result(
-    recipe_id: str | None, full_size_photos: bool = False
+    recipe_id: str | None,
+    full_size_photos: bool = False,
+    *,
+    per_recipe: bool = False,
+    only_new: bool = False,
+) -> PaprikaExportResult:
+    if recipe_id and only_new:
+        raise UserFacingError(
+            "--only-new applies to exporting all recipes; omit it to export a "
+            "selected recipe."
+        )
+    if only_new:
+        # Hold the history for the whole run: concurrent --only-new runs never
+        # export the same new recipe twice.
+        with open_export_history(get_settings().root) as history:
+            return _export_recipes_to_paprika(
+                recipe_id, full_size_photos, per_recipe, history
+            )
+    return _export_recipes_to_paprika(recipe_id, full_size_photos, per_recipe, None)
+
+
+def _export_recipes_to_paprika(
+    recipe_id: str | None,
+    full_size_photos: bool,
+    per_recipe: bool,
+    history: PaprikaExportHistory | None,
 ) -> PaprikaExportResult:
     repository_result = (
         load_recipe_from_repository_by_id(recipe_id)
@@ -925,11 +961,48 @@ def export_recipes_to_paprika_result(
             raise UserFacingError("Recipe not found.")
         if len(recipes) > 1:
             raise UserFacingError("More than one recipe found with that ID.")
+    skipped_count = 0
+    if history is not None:
+        new_recipes = [recipe for recipe in recipes if recipe.id.oid not in history]
+        skipped_count = len({recipe.id.oid for recipe in recipes}) - len(
+            {recipe.id.oid for recipe in new_recipes}
+        )
+        recipes = new_recipes
+        if not recipes:
+            return PaprikaExportResult(
+                filename="",
+                invalid_repository_entries=repository_result.invalid_entries,
+                skipped_count=skipped_count,
+            )
+    exporter = PaprikaExporter(full_size_photos=full_size_photos)
+    if per_recipe:
+        filenames = exporter.export_per_recipe(
+            recipes=recipes,
+            on_published=(
+                None
+                if history is None
+                else lambda identifier: history.record([identifier])
+            ),
+        )
+    else:
+        filenames = [exporter.export(recipes=recipes)]
+        if history is not None:
+            try:
+                history.record(recipe.id.oid for recipe in recipes)
+            except PaprikaHistoryError as exc:
+                retry = (
+                    ""
+                    if isinstance(exc, PaprikaHistoryPublishedError)
+                    else " The next --only-new run exports these recipes again."
+                )
+                raise UserFacingError(
+                    f"Exported to '{filenames[0]}'. {exc}{retry}"
+                ) from exc
     return PaprikaExportResult(
-        filename=PaprikaExporter(full_size_photos=full_size_photos).export(
-            recipes=recipes
-        ),
+        filename=filenames[0] if filenames else "",
         invalid_repository_entries=repository_result.invalid_entries,
+        filenames=filenames,
+        skipped_count=skipped_count,
     )
 
 
