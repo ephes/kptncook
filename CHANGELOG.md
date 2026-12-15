@@ -1,6 +1,9 @@
 Unreleased
 ==========
 
+0.0.44 - 2026-12-15
+===================
+
 - Exported CLI functions now use ordinary Python defaults. In particular,
   direct calls to `delete_recipes` prompt before deleting by default.
   kptncook now requires Typer 0.16 or newer: older releases cannot register
