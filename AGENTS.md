@@ -62,8 +62,9 @@ compatibility, and document any API discoveries.
 - Publishing: always `just clean-build` and `uv build` before
   `uv publish`; `uv publish` uploads whatever is in `dist/`
   (`README.md#publish-packages`).
-- Files in `specs/` are ephemeral and for local consumption only. Do not track
-  or commit them.
+- Files in `specs/` are ephemeral and for local consumption only (`specs/` is in
+  `.gitignore`). Do not track or commit new ones; `specs/2026-01-22_access_token.md`
+  and `specs/2026-10-27_subscribed_flag.md` were committed before and stay tracked.
 
 ## Commits and push
 - Do not run `git commit` or `git push` unless the user explicitly asks.
