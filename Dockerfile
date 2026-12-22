@@ -6,6 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN pip install --no-cache-dir kptncook
 
+# Paprika and Tandoor exports are written to the current directory.
+WORKDIR /data
 VOLUME ["/data"]
 
 ENTRYPOINT ["kptncook"]

@@ -78,6 +78,28 @@ $ docker run --rm -v ~/.kptncook:/data \
     kptncook backup-favorites
 ```
 
+The container's working directory is `/data` too, so Paprika and Tandoor exports
+end up in the mounted directory, here `~/.kptncook`:
+
+```shell
+$ docker run --rm -v ~/.kptncook:/data \
+    -e KPTNCOOK_API_KEY=... \
+    kptncook export-recipes-to-paprika
+```
+
+Images built before this change wrote these files inside the container, where
+`--rm` deleted them. Rebuild the image. Recipes lost with `--only-new` still count
+as exported: export them again by ID without `--only-new`. If every `--only-new`
+export was lost, delete `~/.kptncook/paprika_exported.json` instead. Do not
+delete it if you imported some of those exports: the next `--only-new` run exports
+every recipe again, and importing them replaces your edits in Paprika.
+
+With Docker on Linux the container usually runs as root, and the exported files
+are readable only by root. To own them yourself, add
+`--user "$(id -u):$(id -g)" -e HOME=/data` to `docker run`. Files that an earlier
+container run created as root need `sudo chown -R "$(id -u):$(id -g)" ~/.kptncook`
+first.
+
 The guided setup is available as the `kptncook setup` subcommand, so it is
 reachable through the container's `kptncook` entrypoint. Because it prompts for
 your KptnCook account credentials, run it with an interactive TTY (`-it`). The

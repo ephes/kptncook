@@ -26,6 +26,10 @@ Unreleased
 - Step photos in Mealie before 3.27 no longer overwrite each other when KptnCook
   uses one file name for several steps. Recipes that were already imported do not
   change.
+- Docker: Paprika and Tandoor exports are written to the mounted `/data`
+  directory instead of being lost with the container. Rebuild the image. Recipes
+  lost with `--only-new` still count as exported; the README's Docker section
+  explains how to export them again.
 
 0.0.44 - 2026-12-15
 ===================
