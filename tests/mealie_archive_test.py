@@ -447,7 +447,7 @@ def test_media_warning_failure_keeps_receipt_and_processes_later_steps(mocker):
 
     def upload(slug, image):
         uploads.append((slug, image.name))
-        if image.name == "mix.jpg":
+        if image.name == "step-01-mix.jpg":
             raise OSError("synthetic step failure")
         return {"fileName": "serve.jpg"}
 
@@ -477,7 +477,7 @@ def test_media_warning_failure_keeps_receipt_and_processes_later_steps(mocker):
         result = client.create_recipe(recipe)
         assert client._organizer_index["organizers/tags"] is organizer_index
 
-    assert uploads == [("test-1", "mix.jpg"), ("test-1", "serve.jpg")]
+    assert uploads == [("test-1", "step-01-mix.jpg"), ("test-1", "step-02-serve.jpg")]
     assert str(result.id) == stored["id"]
     assert result.slug == stored["slug"]
     assert result.extras == stored["extras"]
@@ -641,6 +641,66 @@ def test_step_asset_upload_uses_downloaded_format(
         for part in message.iter_parts()
     }
     assert parts["extension"].get_payload(decode=True) == extension.encode()
-    assert parts["name"].get_payload(decode=True) == b"step"
-    assert parts["file"].get_filename() == f"step.{extension}"
+    assert parts["name"].get_payload(decode=True) == b"step-01-step"
+    assert parts["file"].get_filename() == f"step-01-step.{extension}"
     assert parts["file"].get_payload(decode=True) == body
+
+
+def test_step_images_with_the_same_source_name_stay_separate(monkeypatch):
+    # Mealie before 3.27 overwrites an asset when a later upload has its name.
+    stored = {
+        "id": "ac49c559-a816-4a4e-95ca-bea4c21d71bc",
+        "slug": "synthetic",
+        "recipeInstructions": [{"text": text} for text in ("Mix", "Bake", "Serve")],
+    }
+    assets = {}
+
+    def handle(request):
+        if request.url.path.endswith("/assets"):
+            message = BytesParser(policy=default).parsebytes(
+                b"Content-Type: "
+                + request.headers["content-type"].encode()
+                + b"\r\n\r\n"
+                + request.content
+            )
+            parts = {
+                part.get_param("name", header="content-disposition"): part
+                for part in message.iter_parts()
+            }
+            filename = parts["file"].get_filename()
+            assets[filename] = parts["file"].get_payload(decode=True)
+            return httpx.Response(200, json={"fileName": filename})
+        if request.method == "PATCH":
+            return httpx.Response(200, json=stored | json.loads(request.content))
+        return httpx.Response(200, json=stored)
+
+    def image(number, name="REZ_18.jpg"):
+        return Image(name=name, url=f"https://example.test/{number}")
+
+    source = RecipeWithImage(
+        recipe_instructions=[
+            RecipeStep(text="Mix", image=image(1)),
+            RecipeStep(text="Bake", image=image(2)),
+            # Only the last path component of a source name is used.
+            RecipeStep(text="Serve", image=image(3, "nested/REZ_18.jpg")),
+        ]
+    )
+    monkeypatch.setattr(
+        "kptncook.mealie.download_image",
+        lambda url, **kwargs: b"\xff\xd8\xff" + url.encode(),
+    )
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = MealieApiClient("https://example.test/api", client=http)
+        monkeypatch.setattr(client, "_get_archive_endpoint", lambda: None)
+        monkeypatch.setattr(client, "_import_recipe_archive", lambda recipe: stored)
+        created = client.create_recipe(source)
+
+    assert assets == {
+        f"step-0{number}-REZ_18.jpg": b"\xff\xd8\xff"
+        + f"https://example.test/{number}".encode()
+        for number in (1, 2, 3)
+    }
+    for number, step in enumerate(created.recipe_instructions, start=1):
+        assert f"/assets/step-0{number}-REZ_18.jpg" in step.text
+    # The caller's recipe keeps the names from KptnCook.
+    assert source.recipe_instructions[0].image.name == "REZ_18.jpg"

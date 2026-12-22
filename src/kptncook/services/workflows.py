@@ -42,6 +42,7 @@ from kptncook.mealie import (
     MealieApiClient,
     MealieInventoryDeadlineError,
     MealieInventoryError,
+    MealieOrganizerCreateError,
     kptncook_to_mealie,
 )
 from kptncook.models import QuantityScaleError, Recipe, localized_fallback
@@ -592,6 +593,10 @@ def sync_with_mealie_result() -> SyncWithMealieResult:
 
 
 def _describe_mealie_failure(exc: Exception) -> str:
+    if isinstance(exc, MealieOrganizerCreateError):
+        return format_http_status_error(
+            exc.response, action=f"creating {exc.organizer} in Mealie"
+        )
     if isinstance(exc, httpx.HTTPStatusError):
         return format_http_status_error(
             exc.response, action="syncing recipe with Mealie"

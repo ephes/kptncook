@@ -19,6 +19,13 @@ Unreleased
   allowances to each recipe instead of the whole run. Paprika's combined archive
   allows 1 GiB of images and 4 GiB of output; beyond that, the error points to
   `--per-recipe`.
+- Mealie imports use an existing tag whose name differs only in spaces, hyphens,
+  underscores or accents, such as `Main Dish` for KptnCook's `main_dish`. Before,
+  every recipe with such a tag failed with HTTP 409 or 500. If Mealie refuses to
+  create a tag, food or unit, the error names it.
+- Step photos in Mealie before 3.27 no longer overwrite each other when KptnCook
+  uses one file name for several steps. Recipes that were already imported do not
+  change.
 
 0.0.44 - 2026-12-15
 ===================

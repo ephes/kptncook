@@ -339,7 +339,9 @@ imported text recipe and server-assigned instruction fields.
 Cover and step images are best-effort follow-ups. The client keeps the core
 import receipt and continues eligible media work even when logging a warning
 fails. Step uploads use the downloaded JPEG, PNG or WebP signature for both
-the Mealie extension and the multipart filename. Unsupported step images are
+the Mealie extension and the multipart filename. Asset names start with the step
+number (`step-05-...`), because KptnCook reuses file names within a recipe and
+Mealie before 3.27 overwrites assets of the same name. Unsupported step images are
 skipped with a warning. Step-image updates patch only the instructions.
 Immediately before the instruction PATCH, the client re-reads recipe identity
 and the complete instruction list. Changes to text, IDs, order, references or
@@ -358,7 +360,7 @@ The summary means:
 * `Created N recipes`: recipes newly created in Mealie.
 * `Failed to sync N recipes`: each line names the recipe, its KptnCook id and
   the reason (HTTP status, connection error, timeout or local processing
-  error). Other recipes are still synced, and the command exits with status 1.
+  error). If Mealie refused to create a unit, food or tag, the reason names it. Other recipes are still synced, and the command exits with status 1.
   Name-collision errors are failures, not successful identity matches.
 
 Local processing failures appear as `Local processing error (<exception class>)`
@@ -396,8 +398,10 @@ manual Mealie clients and does not promise exactly-once delivery.
 
 An organizer POST that returns Mealie's explicit uniqueness response (`409` with
 `detail.message` equal to `This item already exists.`) triggers one inventory
-refresh. A single matching organizer ID is reused (casefolded for tags, exact
-names for foods/units). Ambiguous or absent matches, generic conflicts, legacy
+refresh. A single matching organizer ID is reused (exact names for foods/units).
+Tags match by the slug Mealie derives from the name: case, accents, spaces,
+hyphens and underscores do not matter, so an existing tag `Main Dish` is used for
+KptnCook's `main_dish`. Ambiguous or absent matches, generic conflicts, legacy
 400 responses and transport failures remain failures; the POST is never retried.
 A successful organizer POST with the expected name but no ID also triggers one
 read-only inventory refresh. The recipe archive is submitted only if that
@@ -515,12 +519,13 @@ with a synthetic transport, including exceptional context exits.
 
 ### Export metadata
 
-Exports to Mealie and Tandoor include KptnCook active tags verbatim. Tandoor
+Exports to Mealie and Tandoor include KptnCook active tags. Tandoor
 keeps the first occurrence of each exact keyword name, in order from the
 `kptncook` keyword through the active tags to the recipe type. Spelling and
-case are preserved. Mealie keeps the first occurrence of each exact source tag
-name in archive order and substitutes the server tag record using a
-case-insensitive lookup.
+case are preserved. For Mealie, each source tag is replaced by the server tag with
+the same slug (names without letters or digits match case-insensitively), so an
+existing server tag keeps its own spelling. New tags are created verbatim. Each
+server tag is listed once, in order of first occurrence.
 
 All exporters preserve the recipe's explicit `fixedPortionCount`, falling back
 to the standard two portions when it is absent. KptnCook stores ingredient

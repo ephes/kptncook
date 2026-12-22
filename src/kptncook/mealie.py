@@ -21,6 +21,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import httpx
 from pydantic import UUID4, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.alias_generators import to_camel
+from unidecode import unidecode
 
 from .exporter_utils import get_step_text
 from .control_json import decode_control_json
@@ -180,7 +181,27 @@ def _same_name(name: str) -> str:
     return name
 
 
+def _tag_key(name: str) -> str:
+    """Match tags like Mealie, which allows only one tag per slug of the name."""
+    slug = re.sub(r"[^a-z0-9]+", "-", unidecode(name).lower()).strip("-")
+    return slug or name.casefold()
+
+
 ORGANIZER_LABELS = {"units": "unit", "foods": "food", "organizers/tags": "tag"}
+
+
+def _organizer_label(endpoint_name: str, name: str) -> str:
+    label = ORGANIZER_LABELS.get(endpoint_name, endpoint_name)
+    shown = name if len(name) <= 80 else name[:77] + "..."
+    return f"{label} {shown!r}"
+
+
+class MealieOrganizerCreateError(httpx.HTTPStatusError):
+    """Mealie refused to create the unit, food or tag named by ``organizer``."""
+
+    def __init__(self, error: httpx.HTTPStatusError, organizer: str) -> None:
+        super().__init__(str(error), request=error.request, response=error.response)
+        self.organizer = organizer
 
 
 class MealieOrganizerAmbiguityError(ValueError):
@@ -607,7 +628,12 @@ class MealieApiClient(BaseHttpClient):
             content=item.model_dump_json(),
             headers={"Content-Type": "application/json"},
         )
-        r.raise_for_status()
+        try:
+            r.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise MealieOrganizerCreateError(
+                exc, _organizer_label(endpoint_name, item.name)
+            ) from None
         return decode_control_json(r)
 
     def _load_organizer_index(
@@ -643,17 +669,16 @@ class MealieApiClient(BaseHttpClient):
     @staticmethod
     def _existing_organizer(index, endpoint_name, key: str, name: str):
         matches = index.get(key, [])
-        label = ORGANIZER_LABELS.get(endpoint_name, endpoint_name)
-        shown = name if len(name) <= 80 else name[:77] + "..."
+        label = _organizer_label(endpoint_name, name)
         if len(matches) > 1:
             raise MealieOrganizerAmbiguityError(
-                f"Ambiguous existing Mealie {label} {shown!r}: {len(matches)} "
+                f"Ambiguous existing Mealie {label}: {len(matches)} "
                 "entries with different IDs match. Merge or rename them in "
                 "Mealie, then sync again."
             )
         if matches and matches[0].id is None:
             raise ValueError(
-                f"Existing Mealie {label} {shown!r} has no organizer ID. "
+                f"Existing Mealie {label} has no organizer ID. "
                 "Check or recreate it in Mealie, then sync again."
             )
         return matches[0] if matches else None
@@ -778,7 +803,7 @@ class MealieApiClient(BaseHttpClient):
                 self._check_organizer_ambiguity(endpoint_name, model_class, items)
         if recipe.tags:
             self._check_organizer_ambiguity(
-                "organizers/tags", RecipeTag, set(recipe.tags), str.casefold
+                "organizers/tags", RecipeTag, set(recipe.tags), _tag_key
             )
 
     def _update_tag_ids(self, recipe):
@@ -787,9 +812,12 @@ class MealieApiClient(BaseHttpClient):
             return recipe
 
         name_to_tag_with_id = self._create_item_name_to_item_lookup(
-            "organizers/tags", RecipeTag, recipe_tags, normalize_name=str.casefold
+            "organizers/tags", RecipeTag, recipe_tags, normalize_name=_tag_key
         )
-        recipe.tags = [name_to_tag_with_id[tag.name] for tag in recipe_tags]
+        # Several source tags may share one Mealie tag; list it once.
+        recipe.tags = list(
+            dict.fromkeys(name_to_tag_with_id[tag.name] for tag in recipe_tags)
+        )
         return recipe
 
     def _get_archive_endpoint(self) -> str:
@@ -884,7 +912,13 @@ class MealieApiClient(BaseHttpClient):
             if source_step.image is None:
                 continue
             try:
-                filename = self.upload_asset(recipe.slug, source_step.image)["fileName"]
+                # KptnCook reuses file names within a recipe, and Mealie before
+                # 3.27 overwrites an asset of the same name.
+                source_name = Path(source_step.image.name).name
+                image = source_step.image.model_copy(
+                    update={"name": f"step-{position + 1:02d}-{source_name}"}
+                )
+                filename = self.upload_asset(recipe.slug, image)["fileName"]
                 # Keep server-assigned step IDs, references and other fields.
                 instruction["text"] = self._build_recipestep_text(
                     recipe.id, instruction["text"], filename

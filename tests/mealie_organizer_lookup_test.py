@@ -205,6 +205,64 @@ def test_exact_and_normalized_matches_keep_existing_ids():
     assert server.writes == ["archive"]
 
 
+@pytest.mark.parametrize(
+    ("existing", "requested"),
+    [
+        ("Main Dish", "main_dish"),
+        ("main-dish", "main_dish"),
+        ("Crème Brûlée", "creme_brulee"),
+    ],
+)
+def test_tag_with_the_same_mealie_slug_is_reused(existing, requested):
+    # Mealie derives a slug from the tag name and allows each slug only once.
+    tag_id = str(uuid4())
+    server = FakeMealie({"organizers/tags": [{"id": tag_id, "name": existing}]})
+    with httpx.Client(transport=httpx.MockTransport(server.handle)) as http:
+        client = MealieApiClient("https://mealie.example/api", client=http)
+        client.create_recipe(_recipe(tags=[requested, requested.replace("_", "-")]))
+    [payload] = server.imported
+    assert [(tag["id"], tag["name"]) for tag in payload["tags"]] == [(tag_id, existing)]
+    assert server.writes == ["archive"]
+
+
+def test_tags_without_a_slug_match_only_by_name():
+    pasta_id, pizza_id = str(uuid4()), str(uuid4())
+    server = FakeMealie(
+        {
+            "organizers/tags": [
+                {"id": pasta_id, "name": "🍝"},
+                {"id": pizza_id, "name": "🍕"},
+            ]
+        }
+    )
+    with httpx.Client(transport=httpx.MockTransport(server.handle)) as http:
+        client = MealieApiClient("https://mealie.example/api", client=http)
+        client.create_recipe(_recipe(tags=["🍕"]))
+    [payload] = server.imported
+    assert [tag["id"] for tag in payload["tags"]] == [pizza_id]
+
+
+@pytest.mark.parametrize("status", [409, 500])
+def test_refused_tag_creation_names_the_tag(status):
+    server = FakeMealie()
+
+    def refuse_tag(request):
+        if request.method == "POST" and request.url.path.endswith("/organizers/tags"):
+            return httpx.Response(
+                status, json={"detail": {"message": "This item already exists."}}
+            )
+        return server.handle(request)
+
+    with httpx.Client(transport=httpx.MockTransport(refuse_tag)) as http:
+        client = MealieApiClient("https://mealie.example/api", client=http)
+        with pytest.raises(httpx.HTTPStatusError) as caught:
+            client.create_recipe(_recipe(tags=["main_dish"]))
+    assert caught.value.response.status_code == status
+    reason = workflows._describe_mealie_failure(caught.value)
+    assert f"HTTP {status} while creating tag 'main_dish' in Mealie" in reason
+    assert server.writes == []
+
+
 def _local_recipes(minimal, count):
     recipes = []
     for number in range(count):
