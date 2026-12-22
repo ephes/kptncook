@@ -98,6 +98,17 @@ def _recipe(tags=(), foods=(), units=()):
     )
 
 
+def test_recipe_without_a_tag_list_is_imported():
+    server = FakeMealie()
+    with httpx.Client(transport=httpx.MockTransport(server.handle)) as http:
+        client = MealieApiClient("https://mealie.example/api", client=http)
+        recipe = _recipe(foods=["Salz"])
+        recipe.tags = None
+        client.create_recipe(recipe)
+    assert server.writes == ["foods", "archive"]
+    assert "tags" not in server.imported[0]
+
+
 @pytest.mark.parametrize("order", [("Vegan", "vegan"), ("vegan", "Vegan")])
 def test_ambiguous_existing_tags_refuse_before_any_write(order):
     server = FakeMealie(

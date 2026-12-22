@@ -36,6 +36,9 @@ Unreleased
 - Errors from failed KptnCook requests no longer keep the original HTTP error as
   their cause. A traceback logged by a script that uses kptncook as a library
   showed the request URL with the API key. The CLI never printed it.
+- Scripts that use kptncook as a library can import a Mealie recipe with
+  `tags=None`. Before, `MealieApiClient.create_recipe` failed with a `TypeError`
+  after it had already created missing units and foods. The CLI always sets a list.
 
 0.0.44 - 2026-12-15
 ===================
