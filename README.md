@@ -564,7 +564,7 @@ the notes. The downloaded byte signature determines the extension (`.jpg`,
 `.png`, or `.webp`). Markdown tries the final step image first. If its URL is
 missing or disallowed, the download fails, or the signature is unrecognized,
 Markdown tries the recipe cover when exactly one is available and its URL is
-distinct. Both downloads share the batch asset allowance. Exhaustion stops
+distinct. Both downloads share the recipe's asset allowance. Exhaustion stops
 the batch. If neither image is usable, the note contains the recipe text
 without image metadata or markup. Authentication keys and signed image URLs
 appear only in download requests and are omitted from notes and asset names.
@@ -679,7 +679,7 @@ After publication, source cleanup checks that the original path still names
 the copied generation, preserving a replacement or a modified source.
 
 ZIP archive creation checks every container write, including library exports
-without a batch budget. Paprika's budgeted export also checks writes of its
+without a byte budget. Paprika's budgeted export also checks writes of its
 gzip-compressed members. An incomplete write aborts before archive publication.
 
 Markdown checks the initial staged byte count of each image and note before
@@ -738,15 +738,19 @@ Paprika serializes and compresses one recipe at a time, so cover/JSON memory
 does not grow with the number of exported recipes. Its small single-recipe and
 bulk serialization helpers remain available to library callers; the bulk helper
 still materializes its results when called directly.
-Each `export()` batch has a cumulative 100 MiB asset allowance and a 256 MiB
-output-work allowance, in addition to the 10 MiB per-image limit and 4,096-recipe
-count ceiling. Markdown inspects at most 4,097 recipes from an iterable and
+Exports that write one file per recipe (Tandoor, Markdown and Paprika with
+`--per-recipe`) give each recipe a cumulative 100 MiB asset allowance and a
+256 MiB output-work allowance, so their total size is not limited. Paprika's
+combined archive has one allowance for all its recipes: 1 GiB of assets and
+4 GiB of output work. If a collection exceeds it, the error suggests
+`--per-recipe`. The 10 MiB per-image limit and the 4,096-recipe count ceiling
+apply in addition. Markdown inspects at most 4,097 recipes from an iterable and
 refuses an oversized batch before creating export directories or downloading
-images. If Content-Length exceeds the remaining batch asset allowance,
+images. If Content-Length exceeds the remaining asset allowance,
 the download stops before reading the body. Downloads charge each received
 chunk before retaining it, including
 chunks from failed or oversized optional images. The downloader may receive one
-extra chunk to detect overflow. Exhausting the allowance stops the batch.
+extra chunk to detect overflow. Exhausting an allowance stops the batch.
 
 ZIP members read from disk are charged for each chunk before compression,
 including bytes added after the source's initial stat. Output also charges other
@@ -754,15 +758,14 @@ data fed into compression, actual gzip/ZIP writes, staged Markdown notes/assets
 and sibling publication copies before each write. Header rewrites count again;
 hard links add no data bytes. These are cumulative work ceilings, not final
 archive-size estimates; temporary copies consume allowance even when later
-deleted. Allowances reset for each export call.
+deleted. Allowances start anew for each recipe file or combined archive.
 A limit error preserves earlier completed Tandoor/Markdown files and reports the
-same partial-batch receipts above. Paprika publishes one archive for the whole
-batch: staged recipes are not completed exports, and a limit refusal before its
+same partial-batch receipts above. By default, Paprika publishes one archive for
+the whole batch: staged recipes are not completed exports, and a limit refusal before its
 final link leaves all recipes unpublished. `BatchExportError.unpublished_count`
 reports recipes without a completed export (including any uncertain current
 publication), separately from the untouched count; final Paprika assembly errors
-use `archive` as the failing identity. Split large batches into smaller selections
-and inspect receipts before retrying. Direct rendering/serialization helpers do
+use `archive` as the failing identity. Inspect receipts before retrying. Direct rendering/serialization helpers do
 not constitute a file-export batch; their existing return types are unchanged.
 The library `PaprikaExporter.save_recipes` helper builds its archive from exactly
 the requested IDs, including an empty archive for an empty request. Reusing its
@@ -793,8 +796,8 @@ Paprika shrinks the embedded cover (`photo_data`) to a thumbnail on import and
 keeps full resolution only for images in `photos`/`photo_large`.
 `kptncook export-recipes-to-paprika --full-size-photos` embeds the cover there
 as well, so Paprika keeps the full image. Each cover is then written twice,
-which doubles the image output counted against the batch output allowance:
-fewer recipes fit into one export (roughly half with typical covers).
+which doubles the image output counted against the output allowance:
+fewer recipes fit into one combined archive (roughly half with typical covers).
 Photo names keep the cover's `.jpg`, `.jpeg`, `.png`, `.webp` or `.gif`
 suffix; any other or missing suffix becomes `.jpg`.
 Its temporary archive files are removed on success and failure; only the final

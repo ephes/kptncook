@@ -14,6 +14,11 @@ Unreleased
   when its cover download failed with a network or server error. The next
   `--only-new` run exports it again, with the cover if the download then works.
   Cover warnings name the recipe.
+- Large collections export completely. Tandoor, Markdown and Paprika
+  `--per-recipe` exports now apply the 100 MiB image and 256 MiB output
+  allowances to each recipe instead of the whole run. Paprika's combined archive
+  allows 1 GiB of images and 4 GiB of output; beyond that, the error points to
+  `--per-recipe`.
 
 0.0.44 - 2026-12-15
 ===================

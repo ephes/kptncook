@@ -604,7 +604,7 @@ def export_recipes_to_paprika(
             help=(
                 "Also embed each cover at full resolution. Paprika otherwise keeps "
                 "only a thumbnail. Doubles the image data, so fewer recipes fit "
-                "into one export."
+                "into one combined archive."
             ),
         ),
     ] = False,

@@ -308,7 +308,7 @@ def test_retirement_preserves_transfer_verdict(monkeypatch, caplog, outcome):
         lambda **kw: client_class(transport=transport, **kw),
     )
     if outcome == "budget":
-        monkeypatch.setattr(exporter_utils, "MAX_BATCH_ASSET_BYTES", 3)
+        monkeypatch.setattr(exporter_utils, "MAX_RECIPE_ASSET_BYTES", 3)
 
     def download():
         return image_download.download_image(

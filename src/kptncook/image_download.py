@@ -158,7 +158,7 @@ def download_image(
     The image client connects directly and ignores HTTPX proxy and CA settings
     from the environment. An optional export budget charges every streamed
     chunk, including chunks from failed images. An oversized declaration is
-    refused before reading the body. Exhaustion stops the batch. Close errors
+    refused before reading the body. Exhaustion stops the export. Close errors
     are logged separately from the transfer result.
     """
     try:

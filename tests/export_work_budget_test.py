@@ -80,7 +80,7 @@ def test_publication_copy_consumes_output_allowance(tmp_path, monkeypatch, allow
     out.mkdir()
     sentinel = out / "previous.zip"
     sentinel.write_bytes(b"keep")
-    monkeypatch.setattr(exporter_utils, "MAX_BATCH_OUTPUT_BYTES", allowance)
+    monkeypatch.setattr(exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", allowance)
     budget = exporter_utils.ExportBudget()
     if allowance == 5:
         with pytest.raises(UserFacingError, match="output.*allowance"):

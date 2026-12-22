@@ -127,7 +127,7 @@ class PaprikaExporter:
     def export(self, recipes: list[Recipe]) -> str:
         unique = self._admit_batch(recipes)
         filename = self.get_export_filename(export_data=unique, recipes=recipes)
-        budget = ExportBudget()
+        budget = ExportBudget(combined_archive=True)
         index = -1
         failed_recipe_id = "archive"
         try:
@@ -168,10 +168,10 @@ class PaprikaExporter:
         and the published archive stays a completed receipt.
         """
         unique = self._admit_batch(recipes)
-        budget = ExportBudget()
         published: list[Path] = []
         for index, (identifier, recipe) in enumerate(unique.items()):
             remaining = len(unique) - index - 1
+            budget = ExportBudget()
             try:
                 with self._staging_directory() as tmp_dir:
                     entry = self._stage_member(tmp_dir, identifier, recipe, budget)

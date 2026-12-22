@@ -233,12 +233,16 @@ def test_export_reuses_utf8_bytes_at_output_limit(exporter, monkeypatch):
     )
     monkeypatch.setattr(Path, "write_bytes", record_write)
     # The budget includes both the original note and its copy for publication.
-    monkeypatch.setattr(exporter_utils, "MAX_BATCH_OUTPUT_BYTES", 2 * len(expected) - 1)
+    monkeypatch.setattr(
+        exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", 2 * len(expected) - 1
+    )
     with pytest.raises(exporter_utils.BatchExportError, match="output byte allowance"):
         exporter.export([recipe])
     assert not list((settings.root / "export_md").glob("*.md"))
 
-    monkeypatch.setattr(exporter_utils, "MAX_BATCH_OUTPUT_BYTES", 2 * len(expected) + 1)
+    monkeypatch.setattr(
+        exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", 2 * len(expected) + 1
+    )
     (path,) = exporter.export([recipe])
     assert title.encode("utf-8") in path.read_bytes()
     assert path.read_bytes() == expected

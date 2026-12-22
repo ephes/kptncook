@@ -242,36 +242,57 @@ class ExportPublicationUncertain(UserFacingError):
         )
 
 
-MAX_BATCH_ASSET_BYTES = 100 * 1024 * 1024
-MAX_BATCH_OUTPUT_BYTES = 256 * 1024 * 1024
+# Exports with one file per recipe count each recipe on its own.
+MAX_RECIPE_ASSET_BYTES = 100 * 1024 * 1024
+MAX_RECIPE_OUTPUT_BYTES = 256 * 1024 * 1024
+# Paprika's combined archive counts all its recipes together. For as many recipes
+# as the 64 MiB store holds (about 860), this allows covers of roughly 900 KB, or
+# 450 KB with full-size photos, which embed each cover twice.
+MAX_ARCHIVE_ASSET_BYTES = 1024 * 1024 * 1024
+MAX_ARCHIVE_OUTPUT_BYTES = 4 * 1024 * 1024 * 1024
 
 
 class ExportLimitError(UserFacingError):
-    """A batch exhausted its cumulative byte allowance."""
+    """An export exhausted its cumulative byte allowance."""
 
 
 class ExportBudget:
-    """Count downloaded assets and output work before retaining/writing bytes."""
+    """Count downloaded assets and output work before retaining/writing bytes.
 
-    def __init__(self) -> None:
+    One budget covers the files of one recipe, or all recipes of Paprika's
+    combined archive.
+    """
+
+    def __init__(self, *, combined_archive: bool = False) -> None:
         self.asset_bytes = 0
         self.output_bytes = 0
+        if combined_archive:
+            self.max_asset_bytes = MAX_ARCHIVE_ASSET_BYTES
+            self.max_output_bytes = MAX_ARCHIVE_OUTPUT_BYTES
+            self._scope = "Archive"
+            self._hint = " Use --per-recipe to write one file per recipe."
+        else:
+            self.max_asset_bytes = MAX_RECIPE_ASSET_BYTES
+            self.max_output_bytes = MAX_RECIPE_OUTPUT_BYTES
+            self._scope = "Recipe"
+            self._hint = ""
+
+    def _limit_error(self, kind: str) -> ExportLimitError:
+        return ExportLimitError(
+            f"{self._scope} {kind} byte allowance exceeded.{self._hint}"
+        )
 
     def check_asset_capacity(self, amount: int = 1) -> None:
-        if self.asset_bytes + amount > MAX_BATCH_ASSET_BYTES:
-            raise ExportLimitError(
-                "Batch asset byte allowance exceeded. Export a smaller selection."
-            )
+        if self.asset_bytes + amount > self.max_asset_bytes:
+            raise self._limit_error("asset")
 
     def charge_asset(self, amount: int) -> None:
         self.check_asset_capacity(amount)
         self.asset_bytes += amount
 
     def charge_output(self, amount: int) -> None:
-        if self.output_bytes + amount > MAX_BATCH_OUTPUT_BYTES:
-            raise ExportLimitError(
-                "Batch output byte allowance exceeded. Export a smaller selection."
-            )
+        if self.output_bytes + amount > self.max_output_bytes:
+            raise self._limit_error("output")
         self.output_bytes += amount
 
 

@@ -144,7 +144,6 @@ class MarkdownExporter:
         for recipe in recipes:
             recipe.validate_scaled_quantities(self.servings_for(recipe))
             validate_export_id(recipe.id.oid)
-        budget = ExportBudget()
         written: list[Path] = []
         written_assets: list[Path] = []
 
@@ -159,6 +158,7 @@ class MarkdownExporter:
 
         for index, recipe in enumerate(recipes):
             asset_path: Path | None = None
+            budget = ExportBudget()
             try:
                 title = (
                     localized_fallback(

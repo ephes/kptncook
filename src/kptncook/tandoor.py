@@ -53,11 +53,10 @@ class TandoorExporter:
         for recipe in recipes:
             recipe.validate_scaled_quantities()
             validate_export_id(recipe.id.oid)
-        budget = ExportBudget()
         filenames = []
         for index, recipe in enumerate(recipes):
             try:
-                filenames.append(self.export_recipe(recipe=recipe, budget=budget))
+                filenames.append(self.export_recipe(recipe=recipe))
             except Exception as exc:
                 raise BatchExportError(
                     (Path.cwd() / name for name in filenames),
