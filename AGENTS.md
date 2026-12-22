@@ -17,6 +17,7 @@ compatibility, and document any API discoveries.
   clients.
 - `notebooks/`: exploratory notebooks (excluded from ruff and test runs).
 - `scripts/audit_python.py`: dependency audit (run by CI).
+- `docs/architecture.md`: how the modules divide the work, and the refactoring plan.
 - Local data: `~/.kptncook/kptncook.json` and `~/.kptncook/.env`
   (directory overridable via `KPTNCOOK_HOME`). See `README.md#environment`.
 
