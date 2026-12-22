@@ -51,6 +51,7 @@ from kptncook.models import (
     localized_fallback,
     scale_quantity,
 )
+from kptncook.terminal_output import escape_controls
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,17 @@ def _content_hash(document: dict[str, Any]) -> str:
     return _sha256_upper(json.dumps(content, sort_keys=True).encode("utf-8"))
 
 
+def _is_temporary_failure(exc: httpx.HTTPError) -> bool:
+    """Whether the same download may succeed later (network or server fault).
+
+    Refused images (missing, too large, disallowed host, ...) stay refused.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status >= 500 or status in (408, 429)
+    return isinstance(exc, httpx.TransportError)
+
+
 class GeneratedData:
     def __init__(self, cover_filename: str | None, cover_img: str | None, dtnow: str):
         self.cover_filename = cover_filename
@@ -108,6 +120,9 @@ class PaprikaExporter:
         # there as well doubles the image output counted against the export
         # budget, so it is opt-in.
         self.full_size_photos = full_size_photos
+        # Recipes exported without their cover by this exporter although a later
+        # download may succeed.
+        self.retryable_cover_ids: set[str] = set()
 
     def export(self, recipes: list[Recipe]) -> str:
         unique = self._admit_batch(recipes)
@@ -437,23 +452,28 @@ class PaprikaExporter:
             return None, None
         try:
             image_bytes = download_image(cover_url, budget=budget)
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 404:
-                title = (
-                    localized_fallback(
-                        recipe.localized_title, language=get_settings().kptncook_lang
-                    )
-                    or "kptncook-recipe"
+        except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+            title = escape_controls(
+                localized_fallback(
+                    recipe.localized_title, language=get_settings().kptncook_lang
                 )
+                or "kptncook-recipe"
+            )
+            if _is_temporary_failure(exc):
+                self.retryable_cover_ids.add(recipe.id.oid)
+            if not isinstance(exc, httpx.HTTPStatusError):
+                logger.warning(
+                    'Skipping cover image for "%s": download failed or exceeded limits',
+                    title,
+                )
+            elif exc.response.status_code == 404:
                 logger.warning('Cover image for "%s" not found online any more.', title)
             else:
                 logger.error(
-                    "HTTP error while fetching cover image (%s)",
+                    'HTTP error while fetching cover image for "%s" (%s)',
+                    title,
                     exc.response.status_code,
                 )
-            return None, None
-        except httpx.RequestError:
-            logger.warning("Skipping cover image: download failed or exceeded limits")
             return None, None
         return cover.name, base64.b64encode(image_bytes).decode("utf-8")
 

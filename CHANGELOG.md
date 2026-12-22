@@ -10,6 +10,10 @@ Unreleased
 - Mealie imports state quantity 0 for ingredients without a quantity. Older
   Mealie versions (at least up to 3.0) showed these as "1 Salz". Recipes that
   were already imported do not change.
+- `export-recipes-to-paprika --only-new` no longer records a recipe as exported
+  when its cover download failed with a network or server error. The next
+  `--only-new` run exports it again, with the cover if the download then works.
+  Cover warnings name the recipe.
 
 0.0.44 - 2026-12-15
 ===================

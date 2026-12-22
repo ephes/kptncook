@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -129,12 +129,15 @@ class DeleteSelectionResult:
 @dataclass(frozen=True)
 class PaprikaExportResult:
     """``filename`` is the first written file ("" when nothing was written);
-    ``filenames`` lists every file, one per recipe with ``per_recipe``."""
+    ``filenames`` lists every file, one per recipe with ``per_recipe``.
+    ``retry_count`` counts recipes an ``only_new`` run exported without their
+    cover and left out of the history, so the next such run exports them again."""
 
     filename: str
     invalid_repository_entries: list[InvalidStoredRecipe]
     filenames: list[str] = field(default_factory=list)
     skipped_count: int = 0
+    retry_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -974,34 +977,39 @@ def _export_recipes_to_paprika(
                 skipped_count=skipped_count,
             )
     exporter = PaprikaExporter(full_size_photos=full_size_photos)
+
+    def record_exported(identifiers: Iterable[str]) -> None:
+        if history is not None:
+            history.record(
+                identifier
+                for identifier in identifiers
+                if identifier not in exporter.retryable_cover_ids
+            )
+
     if per_recipe:
         filenames = exporter.export_per_recipe(
             recipes=recipes,
-            on_published=(
-                None
-                if history is None
-                else lambda identifier: history.record([identifier])
-            ),
+            on_published=lambda identifier: record_exported([identifier]),
         )
     else:
         filenames = [exporter.export(recipes=recipes)]
-        if history is not None:
-            try:
-                history.record(recipe.id.oid for recipe in recipes)
-            except PaprikaHistoryError as exc:
-                retry = (
-                    ""
-                    if isinstance(exc, PaprikaHistoryPublishedError)
-                    else " The next --only-new run exports these recipes again."
-                )
-                raise UserFacingError(
-                    f"Exported to '{filenames[0]}'. {exc}{retry}"
-                ) from exc
+        try:
+            record_exported(recipe.id.oid for recipe in recipes)
+        except PaprikaHistoryError as exc:
+            retry = (
+                ""
+                if isinstance(exc, PaprikaHistoryPublishedError)
+                else " The next --only-new run exports these recipes again."
+            )
+            raise UserFacingError(
+                f"Exported to '{filenames[0]}'. {exc}{retry}"
+            ) from exc
     return PaprikaExportResult(
         filename=filenames[0] if filenames else "",
         invalid_repository_entries=repository_result.invalid_entries,
         filenames=filenames,
         skipped_count=skipped_count,
+        retry_count=0 if history is None else len(exporter.retryable_cover_ids),
     )
 
 

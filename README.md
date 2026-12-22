@@ -643,7 +643,13 @@ skipped; if nothing is new, it writes no file. To send a recorded recipe
 again, export it by ID without `--only-new` (an ID together with `--only-new`
 is refused). A recipe is recorded once its file is published: with
 `--per-recipe` after each file, otherwise after the combined archive. An export
-whose publication is uncertain is not recorded. Concurrent `--only-new` runs
+whose publication is uncertain is not recorded. Neither is a recipe whose cover
+download failed with a network or server error (a transport error, HTTP 408, 429
+or 5xx): it is exported without a cover, the command reports it, and the next
+`--only-new` run exports it again. If you edit such a recipe in Paprika before
+that, importing the later export replaces your edits. A cover that is missing
+online (HTTP 404) or refused, for example as too large, does not lead to another
+export. Concurrent `--only-new` runs
 wait up to 30 seconds for each other, then stop with an error. An invalid
 history is refused and left unchanged; if the history cannot be updated after
 an export, the command names the written export and fails.

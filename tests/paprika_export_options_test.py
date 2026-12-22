@@ -7,6 +7,7 @@ import zipfile
 from datetime import date
 from importlib import import_module
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
@@ -411,3 +412,139 @@ def test_cli_end_to_end_only_new(home, store, tmp_path, monkeypatch):
     assert [p.name for p in tmp_path.iterdir() if p.is_file()] == [
         "allrecipes.paprikarecipes"
     ]
+
+
+# --only-new after a failed cover download
+
+
+def _status_error(status):
+    request = httpx.Request("GET", "https://example.test/cover")
+    return httpx.HTTPStatusError(
+        "synthetic", request=request, response=httpx.Response(status, request=request)
+    )
+
+
+@pytest.fixture
+def cover_store(store, minimal):
+    for index, entry in enumerate(store):
+        entry.data["imageList"] = [
+            {
+                "name": "cover.jpg",
+                "type": "cover",
+                "url": f"https://example.test/cover-{index}",
+            }
+        ]
+    return store
+
+
+@pytest.mark.parametrize("per_recipe", [False, True])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ConnectError("synthetic"),
+        httpx.ReadTimeout("synthetic"),
+        _status_error(503),
+        _status_error(429),
+    ],
+    ids=["connect", "timeout", "503", "429"],
+)
+def test_only_new_retries_recipe_after_temporary_cover_failure(
+    home, cover_store, tmp_path, monkeypatch, caplog, per_recipe, failure
+):
+    monkeypatch.chdir(tmp_path)
+    offline = True
+
+    def download(url, **kwargs):
+        if offline and "cover-1" in url:
+            raise failure
+        return b"\xff\xd8\xffsynthetic"
+
+    monkeypatch.setattr("kptncook.paprika.download_image", download)
+
+    def export():
+        return workflows.export_recipes_to_paprika_result(
+            None, per_recipe=per_recipe, only_new=True
+        )
+
+    first = export()
+    documents = {
+        name: document
+        for filename in first.filenames
+        for name, document in _members(tmp_path / filename).items()
+    }
+    failed = f"recipe_{cover_store[1].id}.paprikarecipe"
+    assert len(documents) == 3
+    assert [name for name, doc in documents.items() if not doc["photo_data"]] == [
+        failed
+    ]
+    assert first.retry_count == 1
+    assert '"Synthetic 1"' in caplog.text
+    assert "test-key" not in caplog.text
+    with open_export_history(home) as history:
+        assert [entry.id in history for entry in cover_store] == [True, False, True]
+
+    offline = False
+    second = export()
+    assert second.skipped_count == 2
+    assert second.retry_count == 0
+    [filename] = second.filenames
+    members = _members(tmp_path / filename)
+    assert list(members) == [failed]
+    assert members[failed]["photo_data"]
+    assert export().filenames == []
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [_status_error(404), httpx.RequestError("Image exceeds download size limit")],
+    ids=["404", "oversized"],
+)
+def test_only_new_records_recipe_after_permanent_cover_failure(
+    home, cover_store, tmp_path, monkeypatch, failure
+):
+    monkeypatch.chdir(tmp_path)
+
+    def download(url, **kwargs):
+        raise failure
+
+    monkeypatch.setattr("kptncook.paprika.download_image", download)
+    result = workflows.export_recipes_to_paprika_result(None, only_new=True)
+    assert result.retry_count == 0
+    with open_export_history(home) as history:
+        assert all(entry.id in history for entry in cover_store)
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [httpx.ConnectError("synthetic"), _status_error(404), _status_error(503)],
+    ids=["connect", "404", "503"],
+)
+def test_cover_warning_escapes_control_characters(
+    minimal, monkeypatch, caplog, failure
+):
+    def download(url, **kwargs):
+        raise failure
+
+    monkeypatch.setattr("kptncook.paprika.download_image", download)
+    data = _recipe_data(minimal, 1, "Soup\r\x1b[2K")
+    data["imageList"] = [
+        {"name": "c.jpg", "type": "cover", "url": "https://example.test/cover"}
+    ]
+    PaprikaExporter().get_recipe_as_json_string(Recipe.model_validate(data))
+    assert r'"Soup\x0d\x1b[2K"' in caplog.text
+
+
+def test_cli_reports_covers_to_retry(mocker):
+    mocker.patch.object(
+        cli,
+        "export_recipes_to_paprika_workflow",
+        return_value=PaprikaExportResult(
+            "a.paprikarecipes", [], ["a.paprikarecipes"], retry_count=2
+        ),
+    )
+    result = runner.invoke(cli.app, ["export-recipes-to-paprika", "--only-new"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "2 recipe(s) were exported without a cover because the download failed. "
+        "The next --only-new run exports them again." in result.output
+    )

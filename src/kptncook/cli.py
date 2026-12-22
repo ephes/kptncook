@@ -623,7 +623,8 @@ def export_recipes_to_paprika(
         typer.Option(
             "--only-new",
             help=(
-                "Skip recipes already exported by an earlier --only-new run. "
+                "Skip recipes already exported by an earlier --only-new run, "
+                "except those whose cover download failed temporarily. "
                 "The history is paprika_exported.json in the kptncook directory; "
                 "delete it to start over."
             ),
@@ -659,6 +660,12 @@ def export_recipes_to_paprika(
         print_literal(
             "\n The data was exported to '%s'. Open the export file with the "
             "Paprika App.\n" % result.filename
+        )
+    if result.retry_count:
+        print_literal(
+            f"{result.retry_count} recipe(s) were exported without a cover because "
+            "the download failed. The next --only-new run exports them again.",
+            style="yellow",
         )
 
 
