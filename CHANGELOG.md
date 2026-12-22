@@ -30,6 +30,9 @@ Unreleased
   directory instead of being lost with the container. Rebuild the image. Recipes
   lost with `--only-new` still count as exported; the README's Docker section
   explains how to export them again.
+- `kptncook setup --api-key` stores the given key in a new `.env`; before, the
+  default key stayed. An existing key is still kept, and setup now says that it
+  ignored the option.
 
 0.0.44 - 2026-12-15
 ===================

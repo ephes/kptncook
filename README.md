@@ -1114,9 +1114,11 @@ The `.env` is written to `$KPTNCOOK_HOME/.env` when `KPTNCOOK_HOME` is set,
 otherwise to `~/.kptncook/.env`. Guided setup owns and closes its authentication
 client on success and every failure, before attempting to save the token. Only a
 complete successful response containing an admitted access token is saved.
-After scaffolding, setup initializes a missing or blank API key under the
-configuration write lock. If another setup has already filled it in, setup
-keeps that key and reports that it is already set.
+A key given with `--api-key` goes into a newly created `.env` instead of the
+default key. In an existing `.env`, setup initializes a missing or blank API key
+under the configuration write lock. If a key is already set there, setup keeps
+it, reports that it is already set, and says so if it ignored a different
+`--api-key`. To change the key, edit the file.
 Setup saves `--username-command` and `--password-command` together in one
 configuration update. Either option can be used on its own. When fetching a
 token, setup runs explicit commands as supplied and reads any omitted command

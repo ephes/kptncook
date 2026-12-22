@@ -187,6 +187,51 @@ def test_setup_initializes_api_key_only_if_still_blank(
     assert "synthetic-" not in result.output
 
 
+@pytest.mark.parametrize("explicit", [True, False])
+def test_setup_stores_explicit_api_key_in_new_file(tmp_path, monkeypatch, explicit):
+    path = tmp_path / ".env"
+    used_keys = []
+    monkeypatch.setattr(setup, "get_credentials", lambda *args: ("user", "password"))
+    monkeypatch.setattr(
+        setup,
+        "_fetch_access_token",
+        lambda api_key, *args: used_keys.append(api_key) or "synthetic-token",
+    )
+    args = ["--env-path", str(path)]
+    if explicit:
+        args += ["--api-key", "synthetic-own"]
+
+    result = CliRunner().invoke(setup.cli, args)
+
+    assert result.exit_code == 0, result.output
+    expected = "synthetic-own" if explicit else setup.DEFAULT_API_KEY
+    assert setup.read_env_values(path)["KPTNCOOK_API_KEY"] == expected
+    assert used_keys == [expected]
+    # The rest of the starter template stays.
+    assert "# MEALIE_URL=" in path.read_text()
+    assert ("Added KPTNCOOK_API_KEY" in result.output) is explicit
+    assert "Ignored --api-key" not in result.output
+    assert "synthetic-own" not in result.output
+
+
+@pytest.mark.parametrize("given", ["synthetic-other", "synthetic-key", None])
+def test_setup_reports_ignored_api_key_for_existing_file(tmp_path, given):
+    path = tmp_path / ".env"
+    before = "KPTNCOOK_API_KEY=synthetic-key\n"
+    path.write_text(before)
+    args = ["--env-path", str(path), "--no-fetch-access-token"]
+    if given:
+        args += ["--api-key", given]
+
+    result = CliRunner().invoke(setup.cli, args)
+
+    assert result.exit_code == 0, result.output
+    assert path.read_text() == before
+    assert "KPTNCOOK_API_KEY is already set." in result.output
+    assert ("Ignored --api-key" in result.output) is (given == "synthetic-other")
+    assert "synthetic-" not in result.output
+
+
 def test_setup_keeps_both_commands_if_replacement_fails(tmp_path, monkeypatch):
     path = tmp_path / ".env"
     path.write_text(COMMANDS_BEFORE)

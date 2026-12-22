@@ -81,7 +81,8 @@ def setup(
     api_key: str | None = typer.Option(
         None,
         "--api-key",
-        help="KptnCook API key (defaults to the value documented in README.md).",
+        help="KptnCook API key for a new configuration; a configured key is kept "
+        "(defaults to the value documented in README.md).",
     ),
     username_command: str | None = typer.Option(
         None,
@@ -104,16 +105,24 @@ def setup(
     """
     with _configuration_errors():
         read_env_values(env_path)
-        scaffolded = scaffold_env_file(env_path, report_busy=True)
+        given_key = (api_key or "").strip()
+        scaffolded = scaffold_env_file(env_path, report_busy=True, api_key=given_key)
         if scaffolded:
             print_literal(f"Created {env_path} with a starter template.")
 
-        if initialize_env_value(
-            env_path, "KPTNCOOK_API_KEY", api_key or DEFAULT_API_KEY
+        if (scaffolded and given_key) or initialize_env_value(
+            env_path, "KPTNCOOK_API_KEY", given_key or DEFAULT_API_KEY
         ):
             rprint("Added KPTNCOOK_API_KEY to the .env file.")
         else:
             rprint("KPTNCOOK_API_KEY is already set.")
+            current_key = read_env_values(env_path).get("KPTNCOOK_API_KEY", "")
+            if given_key and given_key != current_key.strip():
+                print_literal(
+                    "Ignored --api-key: a different key is already configured. "
+                    f"To change it, edit KPTNCOOK_API_KEY in {env_path}.",
+                    style="yellow",
+                )
 
         commands = {
             key: command

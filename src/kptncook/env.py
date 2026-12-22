@@ -217,9 +217,12 @@ def _locked_env_path(env_path: Path) -> Iterator[Path]:
         lock.release_and_log()
 
 
-def scaffold_env_file(env_path: Path = ENV_PATH, *, report_busy: bool = False) -> bool:
+def scaffold_env_file(
+    env_path: Path = ENV_PATH, *, report_busy: bool = False, api_key: str | None = None
+) -> bool:
     """Create the starter file; always report uncertain publication.
 
+    ``api_key`` replaces the template's default key in a newly created file.
     ``report_busy`` also re-raises lock contention. Other pre-publication I/O
     failures return False, preserving the existing scaffold contract.
     """
@@ -227,7 +230,11 @@ def scaffold_env_file(env_path: Path = ENV_PATH, *, report_busy: bool = False) -
         with _locked_env_path(env_path) as target:
             if _read_env_content(target):
                 return False
-            _atomic_write_env(target, ENV_TEMPLATE)
+            _atomic_write_env(
+                target,
+                ENV_TEMPLATE,
+                assignments={"KPTNCOOK_API_KEY": api_key} if api_key else None,
+            )
             _tighten_env_permissions(target)
     except ConfigurationPublishedError:
         raise
