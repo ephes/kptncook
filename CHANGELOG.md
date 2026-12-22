@@ -39,6 +39,11 @@ Unreleased
 - Scripts that use kptncook as a library can import a Mealie recipe with
   `tags=None`. Before, `MealieApiClient.create_recipe` failed with a `TypeError`
   after it had already created missing units and foods. The CLI always sets a list.
+- With `KPTNCOOK_LANG=en`, exports and Mealie imports name units in English, such
+  as `2 tbsp olive oil` instead of `2 EL olive oil`. Amounts stay metric, and
+  output in other languages does not change. Mealie gets the English units as new
+  units if it does not have them yet; recipes that were already imported do not
+  change.
 
 0.0.44 - 2026-12-15
 ===================

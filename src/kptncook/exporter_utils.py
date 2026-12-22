@@ -37,6 +37,7 @@ from kptncook.models import (
     StepIngredientDetails,
     StepTimer,
     localized_fallback,
+    normalize_language,
     scale_quantity,
 )
 from kptncook.recipe_admission import MAX_RECIPES as MAX_RECIPES
@@ -127,6 +128,35 @@ def ingredient_name(
     return None
 
 
+# KptnCook names the units of metric amounts in German only. The translations
+# follow its own US units. Those fields are not read directly: they belong to
+# other amounts and sometimes name a different unit.
+ENGLISH_UNITS = {
+    "Beutel": "bag(s)",
+    "Blätter": "leaves",
+    "Bund": "bunch(es)",
+    "EL": "tbsp",
+    "Knolle(n)": "bulb(s)",
+    "Prise(n)": "pinch(es)",
+    "Päckchen": "package(s)",
+    "Scheibe(n)": "slice(s)",
+    "Stange(n)": "stalk(s)",
+    "Stück(e)": "piece(s)",
+    "TL": "tsp",
+    "Tasse(n)": "cup(s)",
+    "Würfel": "cube(s)",
+    "Zehe(n)": "clove(s)",
+    "Zweig(e)": "sprig(s)",
+}
+
+
+def unit_name(measure: str, language: str = "de") -> str:
+    """The unit in English output; other languages and units stay unchanged."""
+    if normalize_language(language) != "en":
+        return measure
+    return ENGLISH_UNITS.get(measure, measure)
+
+
 def format_ingredient_line(
     ingredient: Ingredient, servings: int, language: str = "de"
 ) -> str:
@@ -134,7 +164,7 @@ def format_ingredient_line(
     quantity = scale_quantity(ingredient.quantity, servings)
     parts = (
         format_quantity(quantity) if quantity else None,
-        ingredient.measure,
+        unit_name(ingredient.measure, language) if ingredient.measure else None,
         ingredient_name(ingredient.ingredient, language),
     )
     return " ".join(part for part in parts if part).strip()

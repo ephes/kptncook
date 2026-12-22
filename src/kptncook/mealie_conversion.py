@@ -6,7 +6,7 @@ import uuid
 from pydantic import UUID4
 
 from .config import Settings, get_settings
-from .exporter_utils import get_step_text
+from .exporter_utils import get_step_text, unit_name
 from .image_origin import ImageOriginError, allowed_image_hosts
 from .ingredient_groups import iter_ingredient_groups
 from .mealie_models import (
@@ -60,7 +60,7 @@ def kptncook_to_mealie_ingredients(
             measure = None
             if hasattr(ingredient, "measure"):
                 if ingredient.measure is not None:
-                    measure = RecipeUnit(name=ingredient.measure)
+                    measure = RecipeUnit(name=unit_name(ingredient.measure, language))
             reference_id = uuid.uuid4()
             mealie_ingredient = RecipeIngredient(
                 title=group_label if idx == 0 else None,

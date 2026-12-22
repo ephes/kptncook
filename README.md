@@ -608,6 +608,9 @@ Spanish, French, then Portuguese. A usable translation retains its surrounding
 whitespace. For legacy variant maps, the first map in `singular`, `plural`,
 `uncountable` order with a nonblank translation in a supported language is
 used. Direct language maps and plain strings are also accepted.
+Amounts are always metric. KptnCook names their units in German; English output
+translates the known ones (`EL` to `tbsp`, `Zehe(n)` to `clove(s)`). Other units
+and the other languages keep KptnCook's name.
 `<timer>` placeholders in steps are replaced with their durations.
 If a timer is missing or has no duration metadata,
 the placeholder and its punctuation stay in every export: Paprika keeps the

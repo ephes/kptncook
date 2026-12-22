@@ -30,6 +30,7 @@ from kptncook.exporter_utils import (
     get_step_text,
     ingredient_name,
     recipe_source_segment,
+    unit_name,
 )
 from kptncook.image_download import download_image
 from kptncook.ingredient_groups import iter_ingredient_groups
@@ -234,7 +235,7 @@ class TandoorExporter:
             localized_fallback(unit.short_title, language=get_settings().kptncook_lang),
         ):
             if candidate:
-                return {"name": candidate}
+                return {"name": unit_name(candidate, get_settings().kptncook_lang)}
         return None
 
     def get_ingredients(self, recipe: Recipe) -> list[dict[str, Any]]:
@@ -289,4 +290,4 @@ class TandoorExporter:
     def get_unit_payload(self, measure: str | None) -> dict[str, str] | None:
         if measure is None:
             return None
-        return {"name": measure}
+        return {"name": unit_name(measure, get_settings().kptncook_lang)}
