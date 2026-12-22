@@ -20,7 +20,7 @@ class CountedId(str):
 
 @pytest.mark.parametrize("count", [1000, 2000])
 def test_large_selection_has_linear_identity_comparisons(monkeypatch, count):
-    monkeypatch.setattr(workflows, "_repository_id_map", lambda: {})
+    monkeypatch.setattr(workflows, "list_repository_ids", lambda: {})
     monkeypatch.setattr(
         workflows,
         "load_repository_recipes",
@@ -41,7 +41,7 @@ def test_mixed_selection_keeps_first_occurrence_order_and_diagnostics(
         oid: RecipeInDb(date=date.today(), data={**minimal, "_id": {"$oid": oid}})
         for oid in ["a", "b", "c"]
     }
-    monkeypatch.setattr(workflows, "_repository_id_map", lambda: entries)
+    monkeypatch.setattr(workflows, "list_repository_ids", lambda: entries)
     result = workflows.delete_recipes_by_selection(
         indices=[2, 0, 2, -1, 99], oids=["b", "c", "missing", "missing", "a"]
     )

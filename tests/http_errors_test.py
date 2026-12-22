@@ -354,3 +354,23 @@ def test_workflow_tracebacks_do_not_show_the_keyed_request_url(
     shown = "".join(traceback.format_exception(caught.value))
     assert "HTTP 500" in shown or "connection error" in shown
     assert "synthetic-key" not in shown
+
+
+@pytest.mark.parametrize("status", [401, 500])
+def test_login_traceback_does_not_show_the_http_error(monkeypatch, status):
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(status))
+    ) as http:
+        monkeypatch.setattr(
+            workflows,
+            "KptnCookClient",
+            lambda **kwargs: KptnCookClient(client=http, **kwargs),
+        )
+        monkeypatch.setattr(
+            workflows, "get_credentials", lambda **kwargs: ("user", "password")
+        )
+        with pytest.raises(workflows.UserFacingError) as caught:
+            workflows.get_kptncook_access_token()
+    shown = "".join(traceback.format_exception(caught.value))
+    assert f"HTTP {status}" in shown
+    assert "/auth/login" not in shown

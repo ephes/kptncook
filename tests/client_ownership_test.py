@@ -230,7 +230,7 @@ def test_favorites_always_closes_owned_client(monkeypatch, minimal, failure):
     monkeypatch.setattr(workflows, "_require_access_token", lambda: None)
     monkeypatch.setattr(workflows, "KptnCookClient", lambda: client)
     monkeypatch.setattr(workflows, "_resolve_recipe_summaries", resolve)
-    monkeypatch.setattr(workflows, "_save_repository_entries", save)
+    monkeypatch.setattr(workflows, "save_recipe_entries", save)
     if failure:
         with pytest.raises(
             (workflows.UserFacingError, RuntimeError),

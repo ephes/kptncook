@@ -109,7 +109,7 @@ def test_wrapper_refusal_prevents_backup_and_resolution(monkeypatch, kind):
         )
         monkeypatch.setattr(
             workflows,
-            "_save_repository_entries",
+            "save_recipe_entries",
             lambda *a: pytest.fail("No backup writes"),
         )
         with pytest.raises(workflows.UserFacingError, match="response wrapper"):

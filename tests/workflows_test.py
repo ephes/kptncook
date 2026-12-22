@@ -600,7 +600,7 @@ def test_backup_kptncook_favorites_resolves_and_saves_recipes(monkeypatch, minim
     )
     monkeypatch.setattr(
         workflows,
-        "_save_repository_entries",
+        "save_recipe_entries",
         lambda recipes, *, expected: len(recipes),
     )
 
@@ -739,7 +739,7 @@ def test_delete_recipes_by_selection_deduplicates_ids_and_reports_missing(
     }
     monkeypatch.setattr(
         workflows,
-        "_repository_id_map",
+        "list_repository_ids",
         lambda: entries,
     )
 

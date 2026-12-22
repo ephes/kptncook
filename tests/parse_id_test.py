@@ -72,8 +72,8 @@ def test_search_sends_mobile_recipe_path_leaf(monkeypatch, identifier):
         assert json.loads(request.content) == [identifier]
         return httpx.Response(200, json=[{}])
 
-    monkeypatch.setattr(workflows, "_repository_id_map", dict)
-    monkeypatch.setattr(workflows, "_save_repository_entries", lambda *args, **kw: None)
+    monkeypatch.setattr(workflows, "list_repository_ids", dict)
+    monkeypatch.setattr(workflows, "save_recipe_entries", lambda *args, **kw: None)
     with httpx.Client(transport=httpx.MockTransport(respond)) as http:
         client = KptnCookClient("https://api.example", api_key="synthetic", client=http)
         monkeypatch.setattr(workflows, "_kptncook_client", lambda: client)

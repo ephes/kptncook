@@ -40,7 +40,7 @@ def test_share_resolution_closes_body_without_reading(monkeypatch, status):
     monkeypatch.setattr(workflows, "KptnCookClient", lambda: client)
     monkeypatch.setattr(
         workflows,
-        "_save_repository_entries",
+        "save_recipe_entries",
         lambda rows, *, expected: calls.append(rows),
     )
     with httpx.Client(transport=httpx.MockTransport(respond)) as http:
@@ -70,7 +70,7 @@ def test_share_resolution_discards_headers_after_deadline(monkeypatch):
         workflows, "KptnCookClient", lambda: pytest.fail("No recipe request")
     )
     monkeypatch.setattr(
-        workflows, "_save_repository_entries", lambda rows: pytest.fail("No save")
+        workflows, "save_recipe_entries", lambda rows: pytest.fail("No save")
     )
     with httpx.Client(transport=httpx.MockTransport(respond)) as http:
         monkeypatch.setattr(workflows.httpx, "get", http.get)

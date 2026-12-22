@@ -133,7 +133,7 @@ def test_identifier_budget_prevents_partial_backup(monkeypatch, kind):
         monkeypatch.setattr(workflows, "_require_access_token", lambda: None)
         monkeypatch.setattr(
             workflows,
-            "_save_repository_entries",
+            "save_recipe_entries",
             lambda rows: pytest.fail("No partial save"),
         )
         with pytest.raises(

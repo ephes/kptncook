@@ -16,7 +16,7 @@ from kptncook.env import ENV_PATH, ConfigurationPublishedError, upsert_env_value
 from kptncook.http_errors import format_http_status_error, format_request_error
 from kptncook.markdown_exporter import DEFAULT_SERVINGS as DEFAULT_MARKDOWN_SERVINGS
 from kptncook.models import localized_fallback
-from kptncook.services.repository import InvalidStoredRecipe, RepositoryServiceError
+from kptncook.repositories import RecipeInDb
 from kptncook.services.discovery import (
     DISCOVERY_LIST_TYPES_REQUIRE_ID,
     _extract_ingredient_id,
@@ -26,7 +26,11 @@ from kptncook.services.discovery import (
     normalize_ingredient_ids,
     normalize_tags,
 )
-from kptncook.services.repository import list_repository_ids, save_recipe_entries
+from kptncook.services.repository import (
+    InvalidStoredRecipe,
+    list_repository_ids,
+    save_recipe_entries,
+)
 from kptncook.services.workflows import (
     MealieSyncProgress,
     UserFacingError,
@@ -77,7 +81,7 @@ def _run_or_exit(func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         sys.exit(1)
     except ConfigurationPublishedError as exc:
         _exit_with_error(str(exc))
-    except (UserFacingError, RepositoryServiceError, ResponseShapeError) as exc:
+    except (UserFacingError, ResponseShapeError) as exc:
         _exit_with_error(str(exc))
     except httpx.HTTPStatusError as exc:
         # Last line of defense: httpx names the request URL (with the kptnkey)
@@ -100,6 +104,28 @@ def _print_repository_warnings(invalid_entries: list[InvalidStoredRecipe]) -> No
     for entry in invalid_entries:
         label = entry.recipe_id or f"entry #{entry.position}"
         print_literal(f"- {label}: {entry.reason}", style="yellow")
+
+
+def _show_or_save_recipes(
+    fetch: Callable[[], list[RecipeInDb]],
+    *,
+    save: bool,
+    empty_message: str = "No recipes found.",
+) -> None:
+    """Print the fetched recipes, or save them to the local repository."""
+    # Read the stored records before fetching: saving refuses a fetched recipe
+    # that changed locally in the meantime.
+    expected = _run_or_exit(list_repository_ids) if save else None
+    recipes = _run_or_exit(fetch)
+    if not recipes:
+        rprint(empty_message)
+        return
+    if save:
+        _run_or_exit(save_recipe_entries, recipes, expected=expected)
+        rprint(f"Saved {len(recipes)} recipes to local repository")
+        return
+    for recipe in recipes:
+        pprint(recipe)
 
 
 @app.command(name="help")
@@ -199,22 +225,14 @@ def list_kptncook_dailies(
     """
     List daily recipes from the kptncook site.
     """
-    expected = _run_or_exit(list_repository_ids) if save else None
-    recipes = _run_or_exit(
-        list_dailies_workflow,
-        recipe_filter=recipe_filter,
-        zone=zone,
-        is_subscribed=False if not_subscribed is True else None,
+    _show_or_save_recipes(
+        lambda: list_dailies_workflow(
+            recipe_filter=recipe_filter,
+            zone=zone,
+            is_subscribed=False if not_subscribed is True else None,
+        ),
+        save=save,
     )
-    if not recipes:
-        rprint("No recipes found.")
-        return
-    if save:
-        _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Saved {len(recipes)} recipes to local repository")
-        return
-    for recipe in recipes:
-        pprint(recipe)
 
 
 @app.command(name="sync-with-mealie")
@@ -396,21 +414,10 @@ def list_discovery_list(
             "list-id is required when list-type is curated or automated"
         )
 
-    expected = _run_or_exit(list_repository_ids) if save else None
-    recipes = _run_or_exit(
-        get_discovery_list_recipes, list_type=list_type, list_id=list_id
+    _show_or_save_recipes(
+        lambda: get_discovery_list_recipes(list_type=list_type, list_id=list_id),
+        save=save,
     )
-    if not recipes:
-        rprint("No recipes found.")
-        return
-
-    if save:
-        _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Saved {len(recipes)} recipes to local repository")
-        return
-
-    for recipe in recipes:
-        pprint(recipe)
 
 
 @app.command(name="ingredients-popular")
@@ -459,19 +466,7 @@ def list_recipes_with_ingredients(
     if not ids:
         _exit_with_error("Please provide one or more non-empty --ingredient-id values.")
 
-    expected = _run_or_exit(list_repository_ids) if save else None
-    recipes = _run_or_exit(get_recipes_with_ingredients, ids)
-    if not recipes:
-        rprint("No recipes found.")
-        return
-
-    if save:
-        _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Saved {len(recipes)} recipes to local repository")
-        return
-
-    for recipe in recipes:
-        pprint(recipe)
+    _show_or_save_recipes(lambda: get_recipes_with_ingredients(ids), save=save)
 
 
 @app.command(name="onboarding")
@@ -496,19 +491,11 @@ def list_onboarding_recipes(
     if not tag_list:
         _exit_with_error("Please provide one or more non-empty --tag values.")
 
-    expected = _run_or_exit(list_repository_ids) if save else None
-    recipes = _run_or_exit(get_onboarding_recipes, tag_list)
-    if not recipes:
-        rprint("No onboarding recipes found.")
-        return
-
-    if save:
-        _run_or_exit(save_recipe_entries, recipes, expected=expected)
-        rprint(f"Saved {len(recipes)} recipes to local repository")
-        return
-
-    for recipe in recipes:
-        pprint(recipe)
+    _show_or_save_recipes(
+        lambda: get_onboarding_recipes(tag_list),
+        save=save,
+        empty_message="No onboarding recipes found.",
+    )
 
 
 @app.command(name="delete-recipes")

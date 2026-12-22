@@ -63,7 +63,7 @@ def test_workflows_close_once(monkeypatch, name, kwargs, method, payload, failur
     )
     monkeypatch.setattr(
         workflows,
-        "_save_repository_entries",
+        "save_recipe_entries",
         lambda p, *, expected: fail_or_return("processing", 1),
     )
     has_processing = name in {

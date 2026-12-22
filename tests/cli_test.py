@@ -392,7 +392,7 @@ def test_search_by_id_refuses_malformed_known_share_url(monkeypatch, route):
         )
 
     monkeypatch.setattr(workflows.httpx, "stream", unexpected)
-    monkeypatch.setattr(workflows, "_repository_id_map", unexpected)
+    monkeypatch.setattr(workflows, "list_repository_ids", unexpected)
     result = runner.invoke(
         import_module("kptncook.cli").app,
         ["search-by-id", f"{route}/bad-leaf?Ab12Cd34"],

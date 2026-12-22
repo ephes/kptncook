@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import stat
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -63,7 +63,6 @@ from kptncook.services.discovery import (
 from kptncook.services.repository import (
     InvalidStoredRecipe,
     RepositoryRecipesResult,
-    RepositoryServiceError,
     delete_recipe_ids,
     load_repository_recipes,
     list_repository_ids,
@@ -153,22 +152,12 @@ class MarkdownExportResult:
     invalid_repository_entries: list[InvalidStoredRecipe]
 
 
-def _wrap_repository_error(exc: RepositoryServiceError) -> UserFacingError:
-    return UserFacingError(str(exc))
-
-
 def load_kptncook_recipes_from_repository() -> RepositoryRecipesResult:
-    try:
-        return load_repository_recipes()
-    except RepositoryServiceError as exc:
-        raise _wrap_repository_error(exc) from exc
+    return load_repository_recipes()
 
 
 def load_recipe_from_repository_by_oid(oid: str) -> RepositoryRecipesResult:
-    try:
-        return load_repository_recipes(oid=oid)
-    except RepositoryServiceError as exc:
-        raise _wrap_repository_error(exc) from exc
+    return load_repository_recipes(oid=oid)
 
 
 def _parse_cli_recipe_id(text: str) -> RecipeIdentifier | None:
@@ -185,35 +174,23 @@ def load_recipe_from_repository_by_id(id_: str) -> RepositoryRecipesResult:
     id_type, id_value = parsed
     if id_type == "oid":
         return load_recipe_from_repository_by_oid(id_value)
-    try:
-        return load_repository_recipes(uid=id_value)
-    except RepositoryServiceError as exc:
-        raise _wrap_repository_error(exc) from exc
+    return load_repository_recipes(uid=id_value)
 
 
-def _repository_id_map() -> dict[str, RecipeInDb]:
-    try:
-        return list_repository_ids()
-    except RepositoryServiceError as exc:
-        raise _wrap_repository_error(exc) from exc
+def _load_single_recipe(id_: str) -> RepositoryRecipesResult:
+    result = load_recipe_from_repository_by_id(id_)
+    if len(result.recipes) == 0:
+        raise UserFacingError("Recipe not found.")
+    if len(result.recipes) > 1:
+        raise UserFacingError("More than one recipe found with that ID.")
+    return result
 
 
-def _save_repository_entries(
-    recipes: list[RecipeInDb], *, expected: dict[str, RecipeInDb] | None = None
-) -> int:
-    try:
-        return save_recipe_entries(recipes, expected=expected)
-    except RepositoryServiceError as exc:
-        raise _wrap_repository_error(exc) from exc
-
-
-def _delete_repository_ids(
-    ids: list[str], *, expected: dict[str, RecipeInDb] | None = None
-) -> tuple[list[str], list[str]]:
-    try:
-        return delete_recipe_ids(ids, expected=expected)
-    except RepositoryServiceError as exc:
-        raise _wrap_repository_error(exc) from exc
+def _load_export_recipes(recipe_id: str | None) -> RepositoryRecipesResult:
+    """The selected recipe, or every stored recipe without a selection."""
+    if recipe_id:
+        return _load_single_recipe(recipe_id)
+    return load_kptncook_recipes_from_repository()
 
 
 INVALID_CONFIGURED_TOKEN_MESSAGE = (
@@ -232,22 +209,52 @@ def _kptncook_client() -> KptnCookClient:
         raise UserFacingError(INVALID_CONFIGURED_TOKEN_MESSAGE) from None
 
 
+def _close_or_warn(client: KptnCookClient) -> str | None:
+    """Close the client; return (and log) a warning instead of raising."""
+    try:
+        client.close()
+    except Exception:
+        _warn_best_effort(KPTNCOOK_CLEANUP_MESSAGE)
+        return KPTNCOOK_CLEANUP_MESSAGE
+    return None
+
+
 @contextmanager
 def _read_kptncook_client() -> Iterator[KptnCookClient]:
     client = _kptncook_client()
     try:
         yield client
     except BaseException:
-        try:
-            client.close()
-        except Exception:
-            _warn_best_effort(KPTNCOOK_CLEANUP_MESSAGE)
+        _close_or_warn(client)
         raise
     else:
         try:
             client.close()
         except Exception:
             raise UserFacingError(KPTNCOOK_CLEANUP_MESSAGE) from None
+
+
+@contextmanager
+def _kptncook_api_errors(
+    action: str, *, unavailable_on_redirect: bool = False
+) -> Iterator[None]:
+    """Report failed KptnCook requests as short errors without the request URL.
+
+    The original exception names the URL, which carries the kptnkey, so it is not
+    chained: a printed traceback would show it.
+    """
+    try:
+        yield
+    except httpx.HTTPStatusError as exc:
+        raise UserFacingError(
+            format_http_status_error(
+                exc.response,
+                action=action,
+                unavailable_on_redirect=unavailable_on_redirect,
+            )
+        ) from None
+    except httpx.HTTPError as exc:
+        raise UserFacingError(format_request_error(exc)) from None
 
 
 def _recipe_list_shape_error(exc: ValueError) -> UserFacingError:
@@ -258,29 +265,20 @@ def _recipe_list_shape_error(exc: ValueError) -> UserFacingError:
 
 
 def get_today_recipes() -> list[RecipeInDb]:
-    with _read_kptncook_client() as client:
+    with (
+        _read_kptncook_client() as client,
+        _kptncook_api_errors("fetching today's recipes"),
+    ):
         try:
             return client.list_today()
-        except httpx.HTTPStatusError as exc:
-            # The exception text names the request URL, which carries the kptnkey.
-            raise UserFacingError(
-                format_http_status_error(
-                    exc.response, action="fetching today's recipes"
-                )
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
         except (ResponseShapeError, ValidationError) as exc:
             raise _recipe_list_shape_error(exc) from None
 
 
 def save_todays_recipes() -> int:
-    try:
-        expected = _repository_id_map()
-        recipes = get_today_recipes()
-        return save_recipe_entries(recipes, expected=expected)
-    except RepositoryServiceError as exc:
-        raise _wrap_repository_error(exc) from exc
+    expected = list_repository_ids()
+    recipes = get_today_recipes()
+    return save_recipe_entries(recipes, expected=expected)
 
 
 def get_mealie_client() -> MealieApiClient:
@@ -374,16 +372,28 @@ def _resolve_recipe_summaries(
 ) -> list[RecipeInDb]:
     if not items:
         return []
-    try:
-        return client.resolve_recipe_summaries(items)
-    except RecipeIdentifierError as exc:
-        raise UserFacingError(str(exc)) from exc
-    except httpx.HTTPStatusError as exc:
-        raise UserFacingError(
-            format_http_status_error(exc.response, action=action)
-        ) from None
-    except httpx.HTTPError as exc:
-        raise UserFacingError(format_request_error(exc)) from None
+    with _kptncook_api_errors(action):
+        try:
+            return client.resolve_recipe_summaries(items)
+        except RecipeIdentifierError as exc:
+            raise UserFacingError(str(exc)) from exc
+
+
+def _fetch_and_resolve_summaries(
+    fetch: Callable[[KptnCookClient], Sequence[object]], *, action: str
+) -> list[RecipeInDb]:
+    """Fetch a list of recipe summaries and resolve it into full recipes."""
+    with _read_kptncook_client() as client:
+        with _kptncook_api_errors(action):
+            try:
+                items = fetch(client)
+            except (
+                ResponseShapeError,
+                json.JSONDecodeError,
+                UnicodeDecodeError,
+            ) as exc:
+                raise _recipe_list_shape_error(exc) from None
+        return _resolve_recipe_summaries(client, items, action="resolving recipes")
 
 
 def list_dailies(
@@ -392,19 +402,12 @@ def list_dailies(
     zone: str | None = None,
     is_subscribed: Literal[False] | None = None,
 ) -> list[RecipeInDb]:
-    with _read_kptncook_client() as client:
-        try:
-            return client.list_dailies(
-                recipe_filter=recipe_filter,
-                zone=zone,
-                is_subscribed=is_subscribed,
-            )
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(exc.response, action="fetching dailies")
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
+    with _read_kptncook_client() as client, _kptncook_api_errors("fetching dailies"):
+        return client.list_dailies(
+            recipe_filter=recipe_filter,
+            zone=zone,
+            is_subscribed=is_subscribed,
+        )
 
 
 def _require_access_token() -> None:
@@ -631,24 +634,14 @@ def sync_with_mealie() -> int:
 
 def backup_kptncook_favorites() -> FavoritesBackupResult:
     _require_access_token()
-    expected = _repository_id_map()
+    expected = list_repository_ids()
     client = _kptncook_client()
-    result = None
     try:
-        try:
-            favorites = client.list_favorites()
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(
-                    exc.response,
-                    action="fetching favorites",
-                    unavailable_on_redirect=True,
-                )
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
-        except ValueError as exc:
-            raise UserFacingError(str(exc)) from exc
+        with _kptncook_api_errors("fetching favorites", unavailable_on_redirect=True):
+            try:
+                favorites = client.list_favorites()
+            except ValueError as exc:
+                raise UserFacingError(str(exc)) from exc
 
         try:
             identifiers = _collect_recipe_identifiers(favorites)
@@ -663,19 +656,14 @@ def backup_kptncook_favorites() -> FavoritesBackupResult:
         if len(recipes) == 0:
             raise UserFacingError("Could not find any favorites")
 
-        saved_count = _save_repository_entries(recipes, expected=expected)
-        result = FavoritesBackupResult(
-            favorite_count=len(favorites),
-            saved_count=saved_count,
-        )
+        saved_count = save_recipe_entries(recipes, expected=expected)
     finally:
-        try:
-            client.close()
-        except Exception:
-            if result is not None:
-                result = replace(result, cleanup_warning=KPTNCOOK_CLEANUP_MESSAGE)
-            _warn_best_effort(KPTNCOOK_CLEANUP_MESSAGE)
-    return result
+        cleanup_warning = _close_or_warn(client)
+    return FavoritesBackupResult(
+        favorite_count=len(favorites),
+        saved_count=saved_count,
+        cleanup_warning=cleanup_warning,
+    )
 
 
 def get_kptncook_access_token() -> str:
@@ -693,43 +681,29 @@ def get_kptncook_access_token() -> str:
         api_key=settings.kptncook_api_key,
     )
     try:
-        return client.get_access_token(username, password)
-    except InvalidTokenError:
-        raise UserFacingError(INVALID_LOGIN_RESPONSE_MESSAGE) from None
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 401:
-            message = (
-                "Login failed (HTTP 401). Check your email/password and make sure "
-                "KPTNCOOK_API_KEY is set to your real API key (not a placeholder)."
-            )
-        else:
-            message = format_http_status_error(
-                exc.response, action="getting access token"
-            )
-        raise UserFacingError(message) from None
-    except httpx.HTTPError as exc:
-        raise UserFacingError(format_request_error(exc)) from None
+        with _kptncook_api_errors("getting access token"):
+            try:
+                return client.get_access_token(username, password)
+            except InvalidTokenError:
+                raise UserFacingError(INVALID_LOGIN_RESPONSE_MESSAGE) from None
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 401:
+                    raise
+                raise UserFacingError(
+                    "Login failed (HTTP 401). Check your email/password and make sure "
+                    "KPTNCOOK_API_KEY is set to your real API key (not a placeholder)."
+                ) from None
     finally:
-        try:
-            client.close()
-        except Exception:
-            _warn_best_effort("KptnCook client cleanup failed.")
+        _close_or_warn(client)
 
 
 def get_discovery_screen() -> DiscoveryScreenData:
     with _read_kptncook_client() as client:
-        try:
-            payload = client.get_discovery_screen()
-        except ResponseShapeError:
-            raise UserFacingError(UNREADABLE_RESPONSE_MESSAGE) from None
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(
-                    exc.response, action="fetching discovery screen"
-                )
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
+        with _kptncook_api_errors("fetching discovery screen"):
+            try:
+                payload = client.get_discovery_screen()
+            except ResponseShapeError:
+                raise UserFacingError(UNREADABLE_RESPONSE_MESSAGE) from None
         try:
             return parse_discovery_screen(payload)
         except DiscoveryScreenError as exc:
@@ -739,71 +713,39 @@ def get_discovery_screen() -> DiscoveryScreenData:
 def get_discovery_list_recipes(
     *, list_type: str, list_id: str | None
 ) -> list[RecipeInDb]:
-    with _read_kptncook_client() as client:
-        try:
-            items = client.get_discovery_list(list_type=list_type, list_id=list_id)
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(exc.response, action="fetching discovery list")
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
-        except (ResponseShapeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise _recipe_list_shape_error(exc) from None
-        return _resolve_recipe_summaries(client, items, action="resolving recipes")
+    return _fetch_and_resolve_summaries(
+        lambda client: client.get_discovery_list(list_type=list_type, list_id=list_id),
+        action="fetching discovery list",
+    )
 
 
 def list_popular_ingredients() -> list[dict[str, object]]:
     _require_access_token()
-    with _read_kptncook_client() as client:
+    with (
+        _read_kptncook_client() as client,
+        _kptncook_api_errors("fetching popular ingredients"),
+    ):
         try:
             return client.list_popular_ingredients()
         except ResponseShapeError:
             raise UserFacingError(UNREADABLE_RESPONSE_MESSAGE) from None
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(
-                    exc.response, action="fetching popular ingredients"
-                )
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
 
 
 def get_recipes_with_ingredients(ingredient_ids: list[str]) -> list[RecipeInDb]:
     _require_access_token()
-    with _read_kptncook_client() as client:
-        try:
-            items = client.get_recipes_with_ingredients(ingredient_ids=ingredient_ids)
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(
-                    exc.response,
-                    action="fetching recipes with ingredients",
-                )
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
-        except (ResponseShapeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise _recipe_list_shape_error(exc) from None
-        return _resolve_recipe_summaries(client, items, action="resolving recipes")
+    return _fetch_and_resolve_summaries(
+        lambda client: client.get_recipes_with_ingredients(
+            ingredient_ids=ingredient_ids
+        ),
+        action="fetching recipes with ingredients",
+    )
 
 
 def get_onboarding_recipes(tags: list[str]) -> list[RecipeInDb]:
-    with _read_kptncook_client() as client:
-        try:
-            items = client.get_onboarding_recipes(tags=tags)
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(
-                    exc.response, action="fetching onboarding recipes"
-                )
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
-        except (ResponseShapeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise _recipe_list_shape_error(exc) from None
-        return _resolve_recipe_summaries(client, items, action="resolving recipes")
+    return _fetch_and_resolve_summaries(
+        lambda client: client.get_onboarding_recipes(tags=tags),
+        action="fetching onboarding recipes",
+    )
 
 
 def delete_recipes_by_selection(
@@ -812,7 +754,7 @@ def delete_recipes_by_selection(
     oids: list[str],
 ) -> DeleteSelectionResult:
     # Render the preview and capture the comparison records from one read.
-    expected = _repository_id_map()
+    expected = list_repository_ids()
     repository_result = load_repository_recipes(entries=list(expected.values()))
     recipes = repository_result.recipes
     index_ids: list[str] = []
@@ -846,12 +788,12 @@ def delete_recipes_by_selection(
 def delete_repository_recipes(
     ids: list[str], *, expected: dict[str, RecipeInDb] | None = None
 ) -> tuple[list[str], list[str]]:
-    return _delete_repository_ids(ids, expected=expected)
+    return delete_recipe_ids(ids, expected=expected)
 
 
 def search_recipe_by_id(id_: str) -> SearchResult:
     parsed = _parse_cli_recipe_id(id_)
-    expected = _repository_id_map()
+    expected = list_repository_ids()
     if id_.startswith("https://share.kptncook.com/"):
         deadline = monotonic() + SHARE_RESOLUTION_SECONDS
         try:
@@ -893,40 +835,27 @@ def search_recipe_by_id(id_: str) -> SearchResult:
 
     id_type, id_value = parsed
     client = _kptncook_client()
-    result: SearchResult | None = None
     try:
-        try:
+        with _kptncook_api_errors("fetching recipe"):
             recipes = client.get_by_ids([(id_type, id_value)])
-        except httpx.HTTPStatusError as exc:
-            raise UserFacingError(
-                format_http_status_error(exc.response, action="fetching recipe")
-            ) from None
-        except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from None
 
         if len(recipes) == 0:
             raise UserFacingError("Could not find recipe")
 
         recipe = recipes[0]
-        _save_repository_entries([recipe], expected=expected)
-        result = SearchResult(id_type=id_type, id_value=id_value, recipe=recipe)
+        save_recipe_entries([recipe], expected=expected)
     finally:
-        try:
-            client.close()
-        except Exception:
-            if result is not None:
-                result = replace(result, cleanup_warning=KPTNCOOK_CLEANUP_MESSAGE)
-            _warn_best_effort(KPTNCOOK_CLEANUP_MESSAGE)
-    return result
+        cleanup_warning = _close_or_warn(client)
+    return SearchResult(
+        id_type=id_type,
+        id_value=id_value,
+        recipe=recipe,
+        cleanup_warning=cleanup_warning,
+    )
 
 
 def get_recipe_by_id(id_: str):
-    found_recipes = load_recipe_from_repository_by_id(id_).recipes
-    if len(found_recipes) == 0:
-        raise UserFacingError("Recipe not found.")
-    if len(found_recipes) > 1:
-        raise UserFacingError("More than one recipe found with that ID.")
-    return found_recipes
+    return _load_single_recipe(id_).recipes
 
 
 def export_recipes_to_paprika_result(
@@ -957,17 +886,8 @@ def _export_recipes_to_paprika(
     per_recipe: bool,
     history: PaprikaExportHistory | None,
 ) -> PaprikaExportResult:
-    repository_result = (
-        load_recipe_from_repository_by_id(recipe_id)
-        if recipe_id
-        else load_kptncook_recipes_from_repository()
-    )
+    repository_result = _load_export_recipes(recipe_id)
     recipes = repository_result.recipes
-    if recipe_id:
-        if len(recipes) == 0:
-            raise UserFacingError("Recipe not found.")
-        if len(recipes) > 1:
-            raise UserFacingError("More than one recipe found with that ID.")
     skipped_count = 0
     if history is not None:
         new_recipes = [recipe for recipe in recipes if recipe.id.oid not in history]
@@ -1025,17 +945,8 @@ def export_recipes_to_paprika(recipe_id: str | None) -> str:
 def export_recipes_to_tandoor_result(
     recipe_id: str | None, *, include_images: bool = True
 ) -> TandoorExportResult:
-    repository_result = (
-        load_recipe_from_repository_by_id(recipe_id)
-        if recipe_id
-        else load_kptncook_recipes_from_repository()
-    )
+    repository_result = _load_export_recipes(recipe_id)
     recipes = repository_result.recipes
-    if recipe_id:
-        if len(recipes) == 0:
-            raise UserFacingError("Recipe not found.")
-        if len(recipes) > 1:
-            raise UserFacingError("More than one recipe found with that ID.")
     return TandoorExportResult(
         filenames=TandoorExporter(include_images=include_images).export(
             recipes=recipes
@@ -1055,17 +966,8 @@ def export_recipes_to_tandoor(
 def export_recipes_to_markdown_result(
     recipe_id: str | None, servings: int = DEFAULT_MARKDOWN_SERVINGS
 ) -> MarkdownExportResult:
-    repository_result = (
-        load_recipe_from_repository_by_id(recipe_id)
-        if recipe_id
-        else load_kptncook_recipes_from_repository()
-    )
+    repository_result = _load_export_recipes(recipe_id)
     recipes = repository_result.recipes
-    if recipe_id:
-        if len(recipes) == 0:
-            raise UserFacingError("Recipe not found.")
-        if len(recipes) > 1:
-            raise UserFacingError("More than one recipe found with that ID.")
     try:
         paths = MarkdownExporter(servings=servings).export(recipes=recipes)
     except QuantityScaleError as exc:

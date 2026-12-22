@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 from kptncook.config import get_settings
+from kptncook.http_errors import UserFacingError
 from kptncook.models import Recipe
 from kptncook.recipe_admission import admit_recipes, RecipeAdmissionError
 from kptncook.repositories import (
@@ -19,8 +20,8 @@ from kptncook.repositories import (
 logger = logging.getLogger(__name__)
 
 
-class RepositoryServiceError(Exception):
-    """Raised when repository access fails at the service boundary."""
+class RepositoryServiceError(UserFacingError):
+    """Repository access failed at the service boundary; the text is for the CLI."""
 
 
 @dataclass(frozen=True)
