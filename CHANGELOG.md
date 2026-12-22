@@ -33,6 +33,9 @@ Unreleased
 - `kptncook setup --api-key` stores the given key in a new `.env`; before, the
   default key stayed. An existing key is still kept, and setup now says that it
   ignored the option.
+- Errors from failed KptnCook requests no longer keep the original HTTP error as
+  their cause. A traceback logged by a script that uses kptncook as a library
+  showed the request URL with the API key. The CLI never printed it.
 
 0.0.44 - 2026-12-15
 ===================

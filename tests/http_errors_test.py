@@ -1,5 +1,6 @@
 """Shared diagnostics and actual CLI catches never echo HTTP payloads."""
 
+import traceback
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -8,6 +9,8 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
+from kptncook.api import KptnCookClient
+from kptncook.config import clear_settings_cache
 from kptncook.http_errors import (
     extract_http_error_message,
     format_http_status_error,
@@ -313,3 +316,41 @@ def test_mealie_login_error_is_private_through_sync_cli(monkeypatch, failure):
         "userinfo": "origin",
     }
     assert expected[failure] in result.output
+
+
+@pytest.mark.parametrize("failure", ["status", "transport"])
+@pytest.mark.parametrize(
+    ("name", "kwargs"),
+    [
+        ("get_today_recipes", {}),
+        ("list_dailies", {}),
+        ("get_discovery_screen", {}),
+        ("get_discovery_list_recipes", {"list_type": "latest", "list_id": None}),
+        ("list_popular_ingredients", {}),
+        ("get_recipes_with_ingredients", {"ingredient_ids": ["1"]}),
+        ("get_onboarding_recipes", {"tags": ["vegan"]}),
+        ("backup_kptncook_favorites", {}),
+        ("search_recipe_by_id", {"id_": "Abc1234"}),
+    ],
+)
+def test_workflow_tracebacks_do_not_show_the_keyed_request_url(
+    monkeypatch, name, kwargs, failure
+):
+    def handle(request):
+        assert "synthetic-key" in str(request.url)
+        if failure == "status":
+            return httpx.Response(500)
+        raise httpx.ConnectError(f"failed for {request.url}", request=request)
+
+    monkeypatch.setenv("KPTNCOOK_API_KEY", "synthetic-key")
+    monkeypatch.setenv("KPTNCOOK_ACCESS_TOKEN", "synthetic-token")
+    clear_settings_cache()
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        monkeypatch.setattr(
+            workflows, "KptnCookClient", lambda: KptnCookClient(client=http)
+        )
+        with pytest.raises(workflows.UserFacingError) as caught:
+            getattr(workflows, name)(**kwargs)
+    shown = "".join(traceback.format_exception(caught.value))
+    assert "HTTP 500" in shown or "connection error" in shown
+    assert "synthetic-key" not in shown

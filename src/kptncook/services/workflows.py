@@ -381,9 +381,9 @@ def _resolve_recipe_summaries(
     except httpx.HTTPStatusError as exc:
         raise UserFacingError(
             format_http_status_error(exc.response, action=action)
-        ) from exc
+        ) from None
     except httpx.HTTPError as exc:
-        raise UserFacingError(format_request_error(exc)) from exc
+        raise UserFacingError(format_request_error(exc)) from None
 
 
 def list_dailies(
@@ -402,9 +402,9 @@ def list_dailies(
         except httpx.HTTPStatusError as exc:
             raise UserFacingError(
                 format_http_status_error(exc.response, action="fetching dailies")
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
 
 
 def _require_access_token() -> None:
@@ -644,9 +644,9 @@ def backup_kptncook_favorites() -> FavoritesBackupResult:
                     action="fetching favorites",
                     unavailable_on_redirect=True,
                 )
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
         except ValueError as exc:
             raise UserFacingError(str(exc)) from exc
 
@@ -706,9 +706,9 @@ def get_kptncook_access_token() -> str:
             message = format_http_status_error(
                 exc.response, action="getting access token"
             )
-        raise UserFacingError(message) from exc
+        raise UserFacingError(message) from None
     except httpx.HTTPError as exc:
-        raise UserFacingError(format_request_error(exc)) from exc
+        raise UserFacingError(format_request_error(exc)) from None
     finally:
         try:
             client.close()
@@ -727,9 +727,9 @@ def get_discovery_screen() -> DiscoveryScreenData:
                 format_http_status_error(
                     exc.response, action="fetching discovery screen"
                 )
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
         try:
             return parse_discovery_screen(payload)
         except DiscoveryScreenError as exc:
@@ -745,9 +745,9 @@ def get_discovery_list_recipes(
         except httpx.HTTPStatusError as exc:
             raise UserFacingError(
                 format_http_status_error(exc.response, action="fetching discovery list")
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
         except (ResponseShapeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise _recipe_list_shape_error(exc) from None
         return _resolve_recipe_summaries(client, items, action="resolving recipes")
@@ -765,9 +765,9 @@ def list_popular_ingredients() -> list[dict[str, object]]:
                 format_http_status_error(
                     exc.response, action="fetching popular ingredients"
                 )
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
 
 
 def get_recipes_with_ingredients(ingredient_ids: list[str]) -> list[RecipeInDb]:
@@ -781,9 +781,9 @@ def get_recipes_with_ingredients(ingredient_ids: list[str]) -> list[RecipeInDb]:
                     exc.response,
                     action="fetching recipes with ingredients",
                 )
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
         except (ResponseShapeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise _recipe_list_shape_error(exc) from None
         return _resolve_recipe_summaries(client, items, action="resolving recipes")
@@ -798,9 +798,9 @@ def get_onboarding_recipes(tags: list[str]) -> list[RecipeInDb]:
                 format_http_status_error(
                     exc.response, action="fetching onboarding recipes"
                 )
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
         except (ResponseShapeError, json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise _recipe_list_shape_error(exc) from None
         return _resolve_recipe_summaries(client, items, action="resolving recipes")
@@ -900,9 +900,9 @@ def search_recipe_by_id(id_: str) -> SearchResult:
         except httpx.HTTPStatusError as exc:
             raise UserFacingError(
                 format_http_status_error(exc.response, action="fetching recipe")
-            ) from exc
+            ) from None
         except httpx.HTTPError as exc:
-            raise UserFacingError(format_request_error(exc)) from exc
+            raise UserFacingError(format_request_error(exc)) from None
 
         if len(recipes) == 0:
             raise UserFacingError("Could not find recipe")
