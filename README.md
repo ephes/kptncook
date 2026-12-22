@@ -195,6 +195,10 @@ nonfinite JSON constants before interpreting tokens, identities or discovery
 fields. Decoder errors report only "KptnCook returned an unreadable response."
 and contain no response fragments, member names or keyed URLs.
 
+`save-todays-recipes` and `sync` fetch today's recipes on every run, even if
+recipes were already saved on the same day, and print the number of recipes
+saved. Recipes identical to the stored records are counted but not rewritten.
+
 If today's recipe list cannot be decoded or contains a non-object entry,
 `kptncook-today`, `save-todays-recipes` and `sync` report a short error without
 response details. A refused list leaves the local recipe store unchanged

@@ -214,6 +214,16 @@ def test_sync_with_mealie_command_smoke_renders_warning_summary(monkeypatch):
     assert "Created 2 recipes" in result.output
 
 
+def test_save_todays_recipes_reports_saved_count(monkeypatch):
+    cli_module = import_module("kptncook.cli")
+    monkeypatch.setattr(cli_module, "save_todays_recipes_workflow", lambda: 3)
+
+    result = runner.invoke(cli_module.app, ["save-todays-recipes"])
+
+    assert result.exit_code == 0
+    assert result.output == "Saved 3 recipes to local repository\n"
+
+
 @pytest.mark.parametrize("command", ["sync-with-mealie", "sync"])
 def test_sync_commands_report_failures_after_created_count(monkeypatch, command):
     cli_module = import_module("kptncook.cli")

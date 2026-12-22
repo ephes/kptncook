@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date
 
 from pydantic import ValidationError
 
@@ -55,13 +54,6 @@ def _log_invalid_entries(invalid_entries: list[InvalidStoredRecipe]) -> None:
 
 def get_repository() -> RecipeRepository:
     return RecipeRepository(get_settings().root)
-
-
-def repository_needs_sync(sync_date: date) -> bool:
-    try:
-        return get_repository().needs_to_be_synced(sync_date)
-    except RepositoryError as exc:
-        raise RepositoryServiceError(str(exc)) from exc
 
 
 def save_recipe_entries(

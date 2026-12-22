@@ -9,7 +9,6 @@ import stat
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
-from datetime import date
 from pathlib import Path
 from time import monotonic
 from typing import Any, Literal
@@ -67,7 +66,6 @@ from kptncook.services.repository import (
     delete_recipe_ids,
     load_repository_recipes,
     list_repository_ids,
-    repository_needs_sync,
     save_recipe_entries,
 )
 from kptncook.tandoor import TandoorExporter
@@ -274,8 +272,6 @@ def get_today_recipes() -> list[RecipeInDb]:
 
 def save_todays_recipes() -> int:
     try:
-        if not repository_needs_sync(date.today()):
-            return 0
         expected = _repository_id_map()
         recipes = get_today_recipes()
         return save_recipe_entries(recipes, expected=expected)

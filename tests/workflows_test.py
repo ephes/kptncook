@@ -75,7 +75,7 @@ def _recipe(minimal, *, oid: str | None = None) -> Recipe:
 
 
 def _recipe_in_db(minimal, *, oid: str | None = None) -> RecipeInDb:
-    return RecipeInDb(date=workflows.date.today(), data=_recipe_data(minimal, oid=oid))
+    return RecipeInDb(date=date.today(), data=_recipe_data(minimal, oid=oid))
 
 
 def _status_error(
@@ -91,12 +91,11 @@ def _status_error(
 
 def test_save_todays_recipes_uses_repository_service(monkeypatch):
     recipe = RecipeInDb(
-        date=workflows.date.today(),
+        date=date.today(),
         data={"_id": {"$oid": "635a68635100007500061cd7"}},
     )
     captured = {}
 
-    monkeypatch.setattr(workflows, "repository_needs_sync", lambda _date: True)
     monkeypatch.setattr(workflows, "get_today_recipes", lambda: [recipe])
 
     def fake_save_recipe_entries(recipes, *, expected):
@@ -110,38 +109,52 @@ def test_save_todays_recipes_uses_repository_service(monkeypatch):
     assert captured["recipes"] == [recipe]
 
 
-def test_save_todays_recipes_skips_fetch_when_repository_is_current(monkeypatch):
-    monkeypatch.setattr(workflows, "repository_needs_sync", lambda _date: False)
-    monkeypatch.setattr(
-        workflows,
-        "get_today_recipes",
-        lambda: pytest.fail("today recipes should not be fetched"),
-    )
-    monkeypatch.setattr(
-        workflows,
-        "save_recipe_entries",
-        lambda recipes: pytest.fail(f"repository should not be written: {recipes}"),
-    )
+def test_save_todays_recipes_fetches_after_another_save_today(monkeypatch, minimal):
+    favorite = _recipe_in_db(minimal, oid="a" * 24)
+    todays = _recipe_in_db(minimal, oid="b" * 24)
+    repository_service.save_recipe_entries([favorite])
+    fetches = []
 
-    assert workflows.save_todays_recipes() == 0
+    def fetch():
+        fetches.append(True)
+        return [todays]
+
+    monkeypatch.setattr(workflows, "get_today_recipes", fetch)
+
+    assert workflows.save_todays_recipes() == 1
+    saved = repository_service.list_repository_ids()
+    assert saved == {"a" * 24: favorite, "b" * 24: todays}
+
+    # A repeated run fetches again, but leaves the unchanged store alone.
+    store = repository_service.get_repository().path
+    before = store.stat()
+    assert workflows.save_todays_recipes() == 1
+    after = store.stat()
+    assert len(fetches) == 2
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
 
 
 def test_save_todays_recipes_wraps_repository_errors(monkeypatch):
-    def fail_needs_sync(_date):
+    def fail_listing():
         raise repository_service.RepositoryServiceError("repository unavailable")
 
-    monkeypatch.setattr(workflows, "repository_needs_sync", fail_needs_sync)
+    monkeypatch.setattr(workflows, "list_repository_ids", fail_listing)
+    monkeypatch.setattr(
+        workflows,
+        "get_today_recipes",
+        lambda: pytest.fail("an unreadable store must stop before the fetch"),
+    )
 
     with pytest.raises(workflows.UserFacingError, match="repository unavailable"):
         workflows.save_todays_recipes()
 
 
 def test_load_repository_recipes_reports_invalid_entries(monkeypatch, minimal):
-    valid_entry = RecipeInDb(date=workflows.date.today(), data=minimal)
+    valid_entry = RecipeInDb(date=date.today(), data=minimal)
     invalid_data = _recipe_data(minimal, oid="broken")
     invalid_data.pop("steps")
     invalid_entry = RecipeInDb(
-        date=workflows.date.today(),
+        date=date.today(),
         data=invalid_data,
     )
     expected_recipe = Recipe.model_validate(minimal)

@@ -36,7 +36,6 @@ def failing_today(monkeypatch):
         monkeypatch.setattr(
             workflows, "_kptncook_client", lambda: _failing_client(status_code)
         )
-        monkeypatch.setattr(workflows, "repository_needs_sync", lambda _day: True)
         monkeypatch.setattr(workflows, "_repository_id_map", lambda: {})
 
     return install

@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -16,7 +17,7 @@ from kptncook.services import repository as repository_service, workflows
 def test_backup_favorites_preserves_outcome_when_close_fails(
     monkeypatch, minimal, caplog, fetch_fails
 ):
-    recipe = RecipeInDb(date=workflows.date.today(), data=minimal)
+    recipe = RecipeInDb(date=date.today(), data=minimal)
     client = SimpleNamespace(
         list_favorites=Mock(return_value=[{"_id": minimal["_id"]}]),
         resolve_recipe_summaries=Mock(return_value=[recipe]),
@@ -54,7 +55,7 @@ def test_backup_favorites_preserves_outcome_when_cleanup_logging_fails(
     repository = RecipeRepository(tmp_path)
     monkeypatch.setattr(repository_service, "get_repository", lambda: repository)
     monkeypatch.setenv("KPTNCOOK_ACCESS_TOKEN", "synthetic-token")
-    recipe = RecipeInDb(date=workflows.date.today(), data=minimal)
+    recipe = RecipeInDb(date=date.today(), data=minimal)
     client = SimpleNamespace(
         list_favorites=Mock(return_value=[{"_id": minimal["_id"]}]),
         resolve_recipe_summaries=Mock(return_value=[recipe]),
@@ -180,7 +181,7 @@ def test_search_by_id_preserves_outcome_when_close_fails(
 ):
     repository = RecipeRepository(tmp_path)
     monkeypatch.setattr(repository_service, "get_repository", lambda: repository)
-    recipe = RecipeInDb(date=workflows.date.today(), data=minimal)
+    recipe = RecipeInDb(date=date.today(), data=minimal)
     request = httpx.Request("GET", "https://example.test/?kptnkey=private-key")
     response = httpx.Response(503, request=request, json={"message": "private"})
     client = SimpleNamespace(

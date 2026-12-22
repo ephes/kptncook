@@ -167,7 +167,8 @@ def save_todays_recipes():
     """
     Save recipes for today from kptncook site.
     """
-    _run_or_exit(save_todays_recipes_workflow)
+    saved_count = _run_or_exit(save_todays_recipes_workflow)
+    rprint(f"Saved {saved_count} recipes to local repository")
 
 
 @app.command(name="dailies")

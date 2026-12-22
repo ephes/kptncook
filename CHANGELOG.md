@@ -1,6 +1,11 @@
 Unreleased
 ==========
 
+### Fixes
+- `save-todays-recipes` and `sync` always fetch today's recipes. Before, they
+  silently skipped the fetch when any recipe, such as a favorite, had already
+  been saved on the same day. They also print how many recipes were saved.
+
 0.0.44 - 2026-12-15
 ===================
 
