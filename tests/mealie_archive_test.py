@@ -472,10 +472,10 @@ def test_media_warning_failure_keeps_receipt_and_processes_later_steps(mocker):
             logging.getLogger("kptncook.mealie"), "warning", side_effect=RuntimeError
         )
         organizer_index = {"synthetic": []}
-        client._organizer_index["organizers/tags"] = organizer_index
+        client._organizers._index["organizers/tags"] = organizer_index
 
         result = client.create_recipe(recipe)
-        assert client._organizer_index["organizers/tags"] is organizer_index
+        assert client._organizers._index["organizers/tags"] is organizer_index
 
     assert uploads == [("test-1", "step-01-mix.jpg"), ("test-1", "step-02-serve.jpg")]
     assert str(result.id) == stored["id"]

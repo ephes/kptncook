@@ -33,7 +33,7 @@ def test_conversion_uses_one_settings_snapshot(minimal, monkeypatch, api_key):
         lookups.append(snapshot)
         return snapshot
 
-    for module in ("config", "mealie", "ingredient_groups"):
+    for module in ("config", "mealie_conversion", "ingredient_groups"):
         monkeypatch.setattr(f"kptncook.{module}.get_settings", changing_settings)
 
     image_url = "https://example.test/recipe.jpg"

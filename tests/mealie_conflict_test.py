@@ -15,14 +15,11 @@ from kptncook.mealie import (
 )
 
 
-@pytest.mark.parametrize(
-    "endpoint,model",
-    [("organizers/tags", RecipeTag), ("foods", RecipeFood), ("units", RecipeUnit)],
-)
+@pytest.mark.parametrize("endpoint", ["organizers/tags", "foods", "units"])
 @pytest.mark.parametrize(
     "outcome", ["unique", "ambiguous", "absent", "unrelated", "timeout"]
 )
-def test_organizer_conflict_is_reconciled_once(endpoint, model, outcome):
+def test_organizer_conflict_is_reconciled_once(endpoint, outcome):
     get_count = 0
     writes = []
     existing_id = str(uuid4())
@@ -78,28 +75,19 @@ def test_organizer_conflict_is_reconciled_once(endpoint, model, outcome):
         )
         recipe = RecipeWithImage(name="Synthetic", **kwargs)
 
-        def update():
-            return (
-                client._update_tag_ids(recipe)
-                if endpoint == "organizers/tags"
-                else client._update_item_ids(
-                    recipe, endpoint, model, "food" if endpoint == "foods" else "unit"
-                )
-            )
-
         if outcome == "unique":
-            result = update()
+            client._organizers.assign_ids(recipe)
             item = (
-                result.tags[0]
+                recipe.tags[0]
                 if endpoint == "organizers/tags"
                 else getattr(
-                    result.recipe_ingredient[0],
+                    recipe.recipe_ingredient[0],
                     "food" if endpoint == "foods" else "unit",
                 )
             )
             assert str(item.id) == existing_id
         else:
             with pytest.raises((httpx.HTTPStatusError, httpx.ReadTimeout)):
-                update()
+                client._organizers.assign_ids(recipe)
     assert len(writes) == 1
     assert get_count == (1 if outcome in ("unrelated", "timeout") else 2)

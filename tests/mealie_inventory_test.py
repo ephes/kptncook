@@ -7,6 +7,7 @@ import pytest
 
 from kptncook import mealie
 from kptncook.mealie import MealieApiClient, RecipeTag
+from kptncook.mealie_organizers import TAGS
 from kptncook.models import Recipe
 from kptncook.services import workflows
 from kptncook.services.repository import RepositoryRecipesResult
@@ -113,9 +114,7 @@ def test_incomplete_pagination_refuses_writes(monkeypatch, minimal, endpoint, sc
             if endpoint == "recipes":
                 workflows.sync_with_mealie_result()
             else:
-                client._create_item_name_to_item_lookup(
-                    endpoint, RecipeTag, {RecipeTag(name="new")}
-                )
+                client._organizers.resolve(TAGS, {RecipeTag(name="new")})
     assert len(requests) <= 2
     assert writes == []
 

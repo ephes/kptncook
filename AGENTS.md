@@ -9,7 +9,7 @@ compatibility, and document any API discoveries.
 ## Project structure
 - `src/kptncook/`: package. `cli.py` defines the Typer app (exposed as
   `kptncook:cli`); `api.py` KptnCook client; `models.py` Pydantic models;
-  `config.py` settings; `repositories.py` local JSON store; `mealie.py`,
+  `config.py` settings; `repositories.py` local JSON store; `mealie*.py`,
   `paprika.py`, `tandoor.py`, `markdown_exporter.py` sync/exporters;
   `services/` discovery/workflow logic; `release.py` release helper.
 - `src/kptncook_setup/`: standalone `kptncook-setup` entry point.

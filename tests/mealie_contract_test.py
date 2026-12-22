@@ -7,7 +7,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from kptncook.mealie import MealieApiClient, RecipeTag
+from kptncook.mealie import MealieApiClient, RecipeFood, RecipeTag
+from kptncook.mealie_organizers import FOODS, TAGS
 
 
 def test_organizer_pages_preserve_order():
@@ -57,9 +58,7 @@ def test_malformed_organizer_page_prevents_create(bad):
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         client = MealieApiClient("https://mealie.example/api", client=http)
         with pytest.raises(ValueError, match="inventory"):
-            client._create_item_name_to_item_lookup(
-                "organizers/tags", RecipeTag, {RecipeTag(name="new")}
-            )
+            client._organizers.resolve(TAGS, {RecipeTag(name="new")})
     assert writes == []
 
 
@@ -187,15 +186,11 @@ def test_zero_pages_only_allows_empty_inventory(items):
         client = MealieApiClient("https://mealie.example/api", client=http)
         if items:
             with pytest.raises(ValueError, match="inventory"):
-                client._create_item_name_to_item_lookup(
-                    "foods", RecipeTag, {RecipeTag(name="new")}
-                )
+                client._organizers.resolve(FOODS, {RecipeFood(name="new")})
         else:
             assert client._get_all_items("foods") == []
             assert (
-                client._create_item_name_to_item_lookup(
-                    "foods", RecipeTag, {RecipeTag(name="new")}
-                )["new"].name
+                client._organizers.resolve(FOODS, {RecipeFood(name="new")})["new"].name
                 == "new"
             )
     assert len(writes) == (0 if items else 1)

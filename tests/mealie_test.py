@@ -14,6 +14,7 @@ from kptncook.mealie import (
     RecipeWithImage,
     kptncook_to_mealie,
 )
+from kptncook.mealie_organizers import TAGS
 from kptncook.models import Image
 from kptncook.models import Recipe as KptnCookRecipe
 from kptncook.services import workflows
@@ -183,7 +184,7 @@ def test_create_item_uses_json_content_type():
 
     client.post = fake_post
 
-    created = client._create_item("organizers/tags", tag)
+    created = client._create_item(TAGS, tag)
 
     assert created == {"name": "quick"}
     assert seen["path"] == "/organizers/tags"
@@ -208,19 +209,19 @@ def test_update_tag_ids_reuses_existing_tags_case_insensitively(monkeypatch):
             }
         ]
 
-    def fake_create_item(endpoint_name, item):
-        create_calls.append((endpoint_name, item.name))
+    def fake_create_item(kind, item):
+        create_calls.append((kind.endpoint, item.name))
         return {"id": str(uuid4()), "name": item.name, "slug": item.name}
 
     monkeypatch.setattr(client, "_get_all_items", fake_get_all_items)
     monkeypatch.setattr(client, "_create_item", fake_create_item)
 
-    updated = client._update_tag_ids(recipe)
+    client._organizers.assign_ids(recipe)
 
     assert create_calls == []
-    assert len(updated.tags) == 1
-    assert updated.tags[0].id == existing_tag_id
-    assert updated.tags[0].name == "Dessert"
+    assert len(recipe.tags) == 1
+    assert recipe.tags[0].id == existing_tag_id
+    assert recipe.tags[0].name == "Dessert"
 
 
 def test_get_mealie_client_uses_token(monkeypatch):

@@ -21,6 +21,7 @@ from kptncook.mealie import (
     RecipeUnit,
     RecipeWithImage,
 )
+from kptncook.mealie_organizers import TAGS, UNITS
 from kptncook.models import Recipe
 from kptncook.services import workflows
 from kptncook.services.repository import RepositoryRecipesResult
@@ -133,9 +134,7 @@ def test_organizer_index_bounds_identity_comparisons_per_name(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(FakeMealie().handle)) as http:
         client = MealieApiClient("https://mealie.example/api", client=http)
         monkeypatch.setattr(client, "_get_all_items", lambda endpoint: rows)
-        index = client._organizer_lookup_state(
-            "organizers/tags", RecipeTag, str.casefold
-        )
+        index = client._organizers._lookup(TAGS)
 
         matches = index["vegan"]
         assert [str(tag.id) if tag.id is not None else None for tag in matches] == [
@@ -148,7 +147,7 @@ def test_organizer_index_bounds_identity_comparisons_per_name(monkeypatch):
         with pytest.raises(MealieOrganizerAmbiguityError, match="514 entries"):
             client.create_recipe(_recipe(tags=["vegan"]))
         with pytest.raises(ValueError, match="has no organizer ID"):
-            client._existing_organizer(index, "organizers/tags", "idless", "Idless")
+            client._organizers._existing(TAGS, "Idless")
 
     assert comparisons <= len(rows)
 
@@ -348,14 +347,14 @@ def test_login_and_close_clear_cached_organizers():
     with httpx.Client(transport=httpx.MockTransport(server.handle)) as http:
         client = MealieApiClient("https://mealie.example/api", client=http)
         lookup = {RecipeUnit(name="g")}
-        client._create_item_name_to_item_lookup("units", RecipeUnit, lookup)
-        client._create_item_name_to_item_lookup("units", RecipeUnit, lookup)
+        client._organizers.resolve(UNITS, lookup)
+        client._organizers.resolve(UNITS, lookup)
         assert server.requests[("GET", "units")] == 1
         client.login_with_token("other-account")
-        client._create_item_name_to_item_lookup("units", RecipeUnit, lookup)
+        client._organizers.resolve(UNITS, lookup)
         assert server.requests[("GET", "units")] == 2
         client.close()
-        assert client._organizer_index == {}
+        assert client._organizers._index == {}
 
 
 def test_incomplete_inventory_is_never_cached(monkeypatch):
@@ -372,13 +371,11 @@ def test_incomplete_inventory_is_never_cached(monkeypatch):
     monkeypatch.setattr(
         client,
         "_create_item",
-        lambda endpoint, item: {"id": str(uuid4()), "name": item.name},
+        lambda kind, item: {"id": str(uuid4()), "name": item.name},
     )
     with pytest.raises(mealie.MealieInventoryError):
-        client._create_item_name_to_item_lookup(
-            "units", RecipeUnit, {RecipeUnit(name="g")}
-        )
-    client._create_item_name_to_item_lookup("units", RecipeUnit, {RecipeUnit(name="g")})
+        client._organizers.resolve(UNITS, {RecipeUnit(name="g")})
+    client._organizers.resolve(UNITS, {RecipeUnit(name="g")})
     assert calls == ["units", "units"]
 
 
@@ -396,7 +393,7 @@ def test_create_response_for_other_name_stops_before_import():
         client = MealieApiClient("https://mealie.example/api", client=http)
         with pytest.raises(ValueError, match="different name"):
             client.create_recipe(_recipe(foods=["Salt"]))
-        assert "foods" not in client._organizer_index
+        assert "foods" not in client._organizers._index
     assert "archive" not in server.writes
 
 

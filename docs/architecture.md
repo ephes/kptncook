@@ -11,7 +11,7 @@ and guarantees for users are in the [README](../README.md).
 | Workflows | `services/workflows.py` | One function per task: fetch, save, delete, export. Turns failed requests into short errors. |
 | KptnCook | `api.py`, `http_client.py`, `http_errors.py`, `services/discovery.py` | Requests, checks and unwrapping of responses. |
 | Store | `services/repository.py`, `repositories.py`, `filelock.py`, `durability.py` | The local JSON file, its lock, backup and atomic replacement. |
-| Mealie | `mealie.py` | Conversion, API client and import. |
+| Mealie | `mealie_models.py`, `mealie_conversion.py`, `mealie_organizers.py`, `mealie_step_images.py`, `mealie.py` | Data, conversion of a recipe without requests, matching of units, foods and tags, step images in instruction texts, and the API client that imports a recipe. |
 | File exports | `paprika.py`, `tandoor.py`, `markdown_exporter.py`, `exporter_utils.py`, `paprika_history.py` | One module per format plus the shared rules for text, limits and publication. |
 | Release | `release.py` | Changelog and version for a release, changed together or not at all. |
 
@@ -23,13 +23,13 @@ line without being translated on the way.
 Behavior, commands, options, environment variables, stored recipes and export
 formats stay the same. Each step works on its own; the most useful comes first.
 
-1. **Workflows: one path for each kind of error.** Ten functions translated HTTP
+1. **Workflows: one path for each kind of error (done).** Ten functions translated HTTP
    errors by hand, seven wrapped store errors, four selected a recipe by ID, and
    four commands repeated "show or save". A change to one was easy to miss in
    the others; the API key in tracebacks was such a case.
-2. **Mealie: separate conversion, organizers and client.** `mealie.py` mixes the
+2. **Mealie: separate conversion, organizers and client (done).** `mealie.py` mixed the
    data models, the conversion of a recipe, the matching of units, foods and tags,
-   and the HTTP client. The conversion needs no HTTP. The matching passes the same
+   and the HTTP client. The conversion needs no HTTP. The matching passed the same
    endpoint, model and name rule through six methods.
 3. **Mealie sync: a module of its own.** Login, inventory, lock, import loop and
    receipts of the sync make up a third of `services/workflows.py` and share

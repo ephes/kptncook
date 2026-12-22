@@ -6,7 +6,8 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 
-from kptncook.mealie import MealieApiClient, kptncook_to_mealie
+from kptncook.mealie import kptncook_to_mealie
+from kptncook.mealie_step_images import step_text_with_image
 from kptncook.models import Recipe
 
 
@@ -32,7 +33,7 @@ class Elements(HTMLParser):
 )
 def test_asset_filename_cannot_escape_its_path_or_attribute(filename):
     text = "<strong>Mix & bake</strong>"
-    rendered = MealieApiClient._build_recipestep_text("synthetic-id", text, filename)
+    rendered = step_text_with_image("synthetic-id", text, filename)
     parser = Elements()
     parser.feed(rendered)
     assert [tag for tag, attrs in parser.elements] == ["strong", "img"]
@@ -48,7 +49,7 @@ def test_asset_filename_cannot_escape_its_path_or_attribute(filename):
 
 def test_recipe_id_is_also_one_media_path_component():
     parser = Elements()
-    parser.feed(MealieApiClient._build_recipestep_text('id/with"<&', "Mix", "step.jpg"))
+    parser.feed(step_text_with_image('id/with"<&', "Mix", "step.jpg"))
     assert (
         parser.elements[0][1]["src"]
         == "/api/media/recipes/id%2Fwith%22%3C%26/assets/step.jpg"
@@ -58,7 +59,7 @@ def test_recipe_id_is_also_one_media_path_component():
 def test_conversion_debug_logs_omit_cover_and_nested_step_credentials(minimal, caplog):
     sentinel = "synthetic-API-KEY-secret-sentinel"
     recipe = Recipe.model_validate(minimal)
-    with caplog.at_level(logging.DEBUG, logger="kptncook.mealie"):
+    with caplog.at_level(logging.DEBUG, logger="kptncook.mealie_conversion"):
         converted = kptncook_to_mealie(recipe, api_key=sentinel)
     # Establish both sensitive sources exist, so absence in logs proves redaction.
     assert sentinel in converted.image_url
@@ -74,6 +75,6 @@ def test_conversion_debug_logs_omit_cover_and_nested_step_credentials(minimal, c
 @pytest.mark.parametrize("component", ["", ".", ".."])
 def test_empty_or_dot_media_segments_are_refused(component):
     with pytest.raises(ValueError, match="media path"):
-        MealieApiClient._build_recipestep_text("synthetic-id", "Mix", component)
+        step_text_with_image("synthetic-id", "Mix", component)
     with pytest.raises(ValueError, match="media path"):
-        MealieApiClient._build_recipestep_text(component, "Mix", "step.jpg")
+        step_text_with_image(component, "Mix", "step.jpg")
