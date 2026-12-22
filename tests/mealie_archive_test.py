@@ -27,6 +27,7 @@ from kptncook.mealie import (
     RecipeFood,
     RecipeUnit,
     RecipeTag,
+    kptncook_to_mealie,
 )
 from kptncook.models import Image
 from kptncook.models import Recipe as KptnCookRecipe
@@ -161,6 +162,41 @@ def _capture_archive_tags():
         client = MealieApiClient("http://mealie.local/api", client=http)
         client.create_recipe(recipe)
     return archived["tags"]
+
+
+def test_archive_states_missing_quantity_as_zero(minimal):
+    # Mealie up to at least 3.0 fills an absent quantity with 1 ("1 Salz").
+    salt = {
+        "typ": "regular",
+        "localizedTitle": {"de": "Salz"},
+        "numberTitle": {"de": "Salz"},
+        "category": "spices",
+    }
+    minimal["ingredients"] = [
+        {"ingredient": salt},
+        {"quantity": 0.0, "ingredient": salt},
+        {
+            "quantity": 2.0,
+            "measure": "g",
+            "ingredient": salt,
+        },
+    ]
+    recipe = kptncook_to_mealie(KptnCookRecipe.model_validate(minimal), "synthetic")
+    archived = {}
+
+    def handle(request):
+        if request.url.path == "/api/app/about":
+            return httpx.Response(200, json={"version": "v2.8.0"})
+        archived.update(archive_payload(request))
+        return httpx.Response(500)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = MealieApiClient("http://mealie.local/api", client=http)
+        with pytest.raises(httpx.HTTPStatusError):
+            client._import_recipe_archive(recipe)
+
+    quantities = [item["quantity"] for item in archived["recipe_ingredient"]]
+    assert quantities == [0, 0, 4.0]
 
 
 def test_archive_tag_substitution_preserves_first_source_order_across_hash_seeds():

@@ -7,6 +7,9 @@ Unreleased
   been saved on the same day. They also print how many recipes were saved.
 - `sync-with-mealie` and `sync` no longer refuse their own lock file on Windows,
   which reports no POSIX permissions. The other lock file checks still apply.
+- Mealie imports state quantity 0 for ingredients without a quantity. Older
+  Mealie versions (at least up to 3.0) showed these as "1 Salz". Recipes that
+  were already imported do not change.
 
 0.0.44 - 2026-12-15
 ===================

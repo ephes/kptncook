@@ -305,7 +305,8 @@ usual fallback, and library callers can supply an explicit image API key.
 Ingredient names are split at the first comma only: the food name precedes it,
 and the complete remaining preparation note retains subsequent commas and
 internal whitespace, with outer whitespace trimmed. Grouping and locale fallback
-remain unchanged.
+remain unchanged. Ingredients without a quantity are imported with quantity 0,
+because older Mealie versions read a missing quantity as 1.
 
 Step-media URL components are percent-encoded and the final HTML attribute is
 escaped, so server-returned filenames remain data. Server-returned instruction

@@ -829,6 +829,9 @@ class MealieApiClient(BaseHttpClient):
                 "recipe_instructions": {"__all__": {"image"}},
             },
         )
+        for ingredient in payload.get("recipe_ingredient", []):
+            # Mealie up to at least 3.0 reads an absent quantity as 1 ("1 Salz").
+            ingredient.setdefault("quantity", 0)
         archive_bytes = io.BytesIO()
         with ZipFile(archive_bytes, "w", compression=ZIP_DEFLATED) as archive:
             archive.writestr("recipe.json", json.dumps(payload))
