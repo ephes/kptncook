@@ -48,6 +48,15 @@ Build the image from this repository:
 $ docker build -t kptncook .
 ```
 
+Or build it straight from GitHub without cloning:
+
+```shell
+$ docker build -t kptncook "https://github.com/ephes/kptncook.git#main"
+```
+
+To install a specific kptncook version instead of the latest release, add
+`--build-arg KPTNCOOK_VERSION=0.0.44`.
+
 The container sets `KPTNCOOK_HOME=/data`. Mount that directory and provide the
 required environment variables. Passing configuration with `-e` is the
 recommended approach for Docker: it avoids the need for an interactive setup and
