@@ -31,7 +31,7 @@ from kptncook.mealie import (
 )
 from kptncook.models import Image
 from kptncook.models import Recipe as KptnCookRecipe
-from kptncook.services import workflows
+from kptncook.services import mealie_sync
 from kptncook.services.repository import RepositoryRecipesResult
 
 
@@ -82,17 +82,17 @@ def test_interrupted_mealie_import_keeps_progress(monkeypatch, minimal, entrypoi
         pytest.fail(f"Unexpected {request.method} {path}")
 
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "get_kptncook_recipes_from_mealie",
         lambda _client: list(map(Recipe.model_validate, stored.values())),
     )
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(recipes, []),
     )
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "kptncook_to_mealie",
         lambda recipe: RecipeWithImage(
             name="Synthetic",
@@ -105,10 +105,10 @@ def test_interrupted_mealie_import_keeps_progress(monkeypatch, minimal, entrypoi
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         client = MealieApiClient("https://example.test/api", client=http)
-        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
         if entrypoint == "workflow":
             with pytest.raises(KeyboardInterrupt) as caught:
-                workflows.sync_with_mealie_result()
+                mealie_sync.sync_with_mealie_result()
             assert caught.value is interrupt
             receipt = caught.value.mealie_sync_progress
             assert receipt.created_count == 1
@@ -122,7 +122,7 @@ def test_interrupted_mealie_import_keeps_progress(monkeypatch, minimal, entrypoi
             assert "private transport detail" not in result.output
 
         assert posts == ids[:2]
-        assert workflows.sync_with_mealie_result().created_count == 1
+        assert mealie_sync.sync_with_mealie_result().created_count == 1
         assert posts == ids
 
 

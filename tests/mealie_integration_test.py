@@ -25,7 +25,7 @@ from kptncook.mealie import (
 )
 from kptncook.models import Image
 from kptncook.models import Recipe as KptnCookRecipe
-from kptncook.services import workflows
+from kptncook.services import mealie_sync
 from kptncook.services.repository import RepositoryRecipesResult
 
 
@@ -82,7 +82,7 @@ def mealie_server(
         assert about.json()["version"], "Server must expose its Mealie version"
         # Inject only client construction; all inventory, creation and sync calls
         # still run the production implementation over real HTTP.
-        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
         try:
             yield client, transport, test_ids
         finally:
@@ -130,12 +130,12 @@ def _local_repository(
         recipes.append(recipe)
         by_id[recipe.id.oid] = payload
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(recipes=recipes, invalid_entries=[]),
     )
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "kptncook_to_mealie",
         lambda recipe: by_id[recipe.id.oid].model_copy(deep=True),
     )
@@ -144,7 +144,7 @@ def _local_repository(
 def _persisted(client: MealieApiClient, test_ids: set[str]) -> list[Recipe]:
     return [
         recipe
-        for recipe in workflows.get_kptncook_recipes_from_mealie(client)
+        for recipe in mealie_sync.get_kptncook_recipes_from_mealie(client)
         if recipe.extras.get("kptncook_id") in test_ids
     ]
 
@@ -155,7 +155,7 @@ def test_same_title_distinct_identities_sync_once(mealie_server, monkeypatch, mi
     payloads = [_payload(test_ids, title=title), _payload(test_ids, title=title)]
     _local_repository(monkeypatch, minimal, payloads)
 
-    first = workflows.sync_with_mealie_result()
+    first = mealie_sync.sync_with_mealie_result()
     assert first.created_count == 2
     assert first.failed_recipes == []
     persisted = _persisted(client, test_ids)
@@ -168,7 +168,7 @@ def test_same_title_distinct_identities_sync_once(mealie_server, monkeypatch, mi
         assert {"source": "kptncook"}.items() <= recipe.extras.items()
 
     writes_before = transport.writes()
-    second = workflows.sync_with_mealie_result()
+    second = mealie_sync.sync_with_mealie_result()
     assert second.created_count == 0
     assert second.failed_recipes == []
     assert transport.writes() == writes_before
@@ -185,7 +185,7 @@ def test_lost_committed_archive_response_is_not_deleted_or_retried(
     _local_repository(monkeypatch, minimal, [payload])
     transport.timeout_next_archive = True
 
-    first = workflows.sync_with_mealie_result()
+    first = mealie_sync.sync_with_mealie_result()
     assert transport.committed_archive_timeouts == 1
     assert first.created_count == 0
     assert len(first.failed_recipes) == 1
@@ -204,7 +204,7 @@ def test_lost_committed_archive_response_is_not_deleted_or_retried(
     )
 
     writes_before = transport.writes()
-    second = workflows.sync_with_mealie_result()
+    second = mealie_sync.sync_with_mealie_result()
     assert second.created_count == 0
     assert second.failed_recipes == []
     assert transport.writes() == writes_before

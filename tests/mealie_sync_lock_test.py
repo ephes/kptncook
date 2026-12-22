@@ -8,12 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from kptncook.services import workflows
+from kptncook.services import mealie_sync, workflows
 
 
 def hold_lock(lock_dir, entered, release):
-    workflows.SYNC_LOCK_DIR = Path(lock_dir)
-    with workflows._mealie_sync_lock():
+    mealie_sync.SYNC_LOCK_DIR = Path(lock_dir)
+    with mealie_sync._mealie_sync_lock():
         entered.set()
         release.wait(2)
 
@@ -30,17 +30,17 @@ def test_sync_busy_timeout_closes_client_and_allows_retry(monkeypatch, tmp_path)
         close=lambda: calls.append("close"),
         create_recipe=lambda recipe: pytest.fail("No remote writes"),
     )
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", lock_dir)
-    monkeypatch.setattr(workflows, "SYNC_LOCK_TIMEOUT_SECONDS", 0.1, raising=False)
-    monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", lock_dir)
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_TIMEOUT_SECONDS", 0.1, raising=False)
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "get_kptncook_recipes_from_mealie",
         lambda client: calls.append("inventory") or [],
     )
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: calls.append("local") or RepositoryRecipesResult([], []),
     )
     try:
@@ -48,13 +48,13 @@ def test_sync_busy_timeout_closes_client_and_allows_retry(monkeypatch, tmp_path)
         assert entered.wait(15)
         start = time.monotonic()
         with pytest.raises(workflows.UserFacingError, match="busy"):
-            workflows.sync_with_mealie_result()
+            mealie_sync.sync_with_mealie_result()
         assert time.monotonic() - start < 1.5
         assert calls == ["close"]
         release.set()
         process.join(5)
         assert process.exitcode == 0
-        assert workflows.sync_with_mealie_result().created_count == 0
+        assert mealie_sync.sync_with_mealie_result().created_count == 0
         assert calls == ["close", "inventory", "local", "close"]
     finally:
         release.set()
@@ -70,13 +70,13 @@ def test_interrupted_lock_wait_closes_client(monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "get_mealie_client",
         lambda: SimpleNamespace(close=lambda: calls.append("close")),
     )
-    monkeypatch.setattr(workflows.filelock.Lock, "acquire", interrupt)
+    monkeypatch.setattr(mealie_sync.filelock.Lock, "acquire", interrupt)
     with pytest.raises(KeyboardInterrupt):
-        workflows.sync_with_mealie_result()
+        mealie_sync.sync_with_mealie_result()
     assert calls == ["close"]
 
 
@@ -89,7 +89,7 @@ def sync_process(
     from kptncook.models import Recipe
     from kptncook.services.repository import RepositoryRecipesResult
 
-    workflows.SYNC_LOCK_DIR = Path(lock_dir)
+    mealie_sync.SYNC_LOCK_DIR = Path(lock_dir)
     settings.mealie_url = "https://MEALIE.example:443/api/"
 
     class Client:
@@ -116,13 +116,13 @@ def sync_process(
             with Path(remote).open("a") as output:
                 output.write(json.dumps(recipe.extras["kptncook_id"]) + "\n")
 
-    workflows.get_mealie_client = Client
-    workflows.load_kptncook_recipes_from_repository = lambda: RepositoryRecipesResult(
+    mealie_sync.get_mealie_client = Client
+    mealie_sync.load_repository_recipes = lambda: RepositoryRecipesResult(
         [Recipe.model_validate(local)], []
     )
     started.set()
     try:
-        result = workflows.sync_with_mealie_result()
+        result = mealie_sync.sync_with_mealie_result()
         results.put(("ok", result.created_count))
     except RuntimeError:
         results.put(("failure", 0))
@@ -187,18 +187,18 @@ def test_sync_inventory_and_create_have_one_owner(tmp_path, minimal, first_fails
 def test_sync_lock_canonical_target_and_credential_rotation(monkeypatch, tmp_path):
     from kptncook.config import settings
 
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", tmp_path / "locks")
     for url, token in [
         ("https://MEALIE.example:443/api/", "first"),
         ("https://mealie.example/api", "rotated"),
     ]:
         monkeypatch.setattr(settings, "mealie_url", url)
         monkeypatch.setattr(settings, "mealie_api_token", token)
-        with workflows._mealie_sync_lock():
+        with mealie_sync._mealie_sync_lock():
             pass
     assert len(list((tmp_path / "locks").iterdir())) == 1
     monkeypatch.setattr(settings, "mealie_url", "https://other.example/api")
-    with workflows._mealie_sync_lock():
+    with mealie_sync._mealie_sync_lock():
         pass
     assert len(list((tmp_path / "locks").iterdir())) == 2
 
@@ -214,23 +214,23 @@ def test_sync_lock_failure_prevents_inventory_and_closes_client(monkeypatch):
             pytest.fail("Inventory must not start without ownership")
 
     def fail(*args):
-        raise workflows.filelock.LockException("synthetic")
+        raise mealie_sync.filelock.LockException("synthetic")
 
-    monkeypatch.setattr(workflows, "get_mealie_client", Client)
-    monkeypatch.setattr(workflows.filelock.Lock, "acquire", fail)
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", Client)
+    monkeypatch.setattr(mealie_sync.filelock.Lock, "acquire", fail)
     with pytest.raises(workflows.UserFacingError, match="sync lock"):
-        workflows.sync_with_mealie_result()
+        mealie_sync.sync_with_mealie_result()
     assert calls == ["close"]
 
 
 def test_sync_lock_non_contention_failure_is_not_reported_busy(monkeypatch, tmp_path):
     def fail(*args, **kwargs):
-        raise workflows.filelock.LockException("no locking support")
+        raise mealie_sync.filelock.LockException("no locking support")
 
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
-    monkeypatch.setattr(workflows.filelock.Lock, "acquire", fail)
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(mealie_sync.filelock.Lock, "acquire", fail)
     with pytest.raises(workflows.UserFacingError) as exc_info:
-        with workflows._mealie_sync_lock():
+        with mealie_sync._mealie_sync_lock():
             pytest.fail("Lock body must not run without ownership")
     assert "busy" not in str(exc_info.value)
     assert "Could not acquire the local Mealie sync lock" in str(exc_info.value)
@@ -240,21 +240,21 @@ def test_sync_lock_release_failure_reaches_cleanup_warnings(monkeypatch, tmp_pat
     from kptncook import filelock
     from kptncook.config import settings
 
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", tmp_path / "locks")
     monkeypatch.setattr(settings, "mealie_url", "https://mealie.example/api")
     monkeypatch.setattr(settings, "mealie_api_token", "synthetic")
 
     def fail(fd):
         raise OSError("synthetic unlock failure")
 
-    with workflows._mealie_sync_lock() as cleanup_warnings:
+    with mealie_sync._mealie_sync_lock() as cleanup_warnings:
         monkeypatch.setattr(filelock, "_unlock", fail)
     assert len(cleanup_warnings) == 1
     assert "lock release failed" in cleanup_warnings[0]
     monkeypatch.undo()
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", tmp_path / "locks")
     monkeypatch.setattr(settings, "mealie_url", "https://mealie.example/api")
     monkeypatch.setattr(settings, "mealie_api_token", "synthetic")
-    with workflows._mealie_sync_lock() as cleanup_warnings:
+    with mealie_sync._mealie_sync_lock() as cleanup_warnings:
         pass
     assert cleanup_warnings == []

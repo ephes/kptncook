@@ -5,7 +5,7 @@ import pytest
 
 import kptncook.mealie as mealie
 from kptncook.models import Recipe
-from kptncook.services import workflows
+from kptncook.services import mealie_sync, workflows
 from kptncook.services.repository import RepositoryRecipesResult
 
 ID_A = "11111111-1111-4111-8111-111111111111"
@@ -40,17 +40,17 @@ def _run_sync(monkeypatch, minimal, pages, details):
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         monkeypatch.setattr(
-            workflows,
+            mealie_sync,
             "get_mealie_client",
             lambda: mealie.MealieApiClient("https://mealie.example/api", client=http),
         )
         monkeypatch.setattr(
-            workflows,
-            "load_kptncook_recipes_from_repository",
+            mealie_sync,
+            "load_repository_recipes",
             lambda: RepositoryRecipesResult([Recipe.model_validate(minimal)], []),
         )
         try:
-            result = workflows.sync_with_mealie_result()
+            result = mealie_sync.sync_with_mealie_result()
         except workflows.UserFacingError as exc:
             return writes, exc
         return writes, result
@@ -111,10 +111,10 @@ def test_matching_details_still_reconcile_across_reordered_pages(monkeypatch, mi
 
 def test_rows_without_server_id_bind_by_slug(minimal):
     row = mealie.Recipe.model_validate({"slug": "recipe-a"})
-    workflows._require_detail_matches_row(
+    mealie_sync._require_detail_matches_row(
         row, mealie.Recipe.model_validate({"slug": "recipe-a", "id": ID_A}), 1
     )
     with pytest.raises(mealie.MealieInventoryError):
-        workflows._require_detail_matches_row(
+        mealie_sync._require_detail_matches_row(
             row, mealie.Recipe.model_validate({"slug": "recipe-b"}), 1
         )

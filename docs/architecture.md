@@ -8,7 +8,7 @@ and guarantees for users are in the [README](../README.md).
 | Layer | Modules | Responsibility |
 | --- | --- | --- |
 | Command line | `cli.py`, `setup.py`, `terminal_output.py` | Options, output and exit codes. Catches `UserFacingError` and prints its text. |
-| Workflows | `services/workflows.py` | One function per task: fetch, save, delete, export. Turns failed requests into short errors. |
+| Workflows | `services/workflows.py`, `services/mealie_sync.py` | One function per task: fetch, save, delete, export; the Mealie sync with its lock and receipts. Turns failed requests into short errors. |
 | KptnCook | `api.py`, `http_client.py`, `http_errors.py`, `services/discovery.py` | Requests, checks and unwrapping of responses. |
 | Store | `services/repository.py`, `repositories.py`, `filelock.py`, `durability.py` | The local JSON file, its lock, backup and atomic replacement. |
 | Mealie | `mealie_models.py`, `mealie_conversion.py`, `mealie_organizers.py`, `mealie_step_images.py`, `mealie.py` | Data, conversion of a recipe without requests, matching of units, foods and tags, step images in instruction texts, and the API client that imports a recipe. |
@@ -31,8 +31,8 @@ formats stay the same. Each step works on its own; the most useful comes first.
    data models, the conversion of a recipe, the matching of units, foods and tags,
    and the HTTP client. The conversion needs no HTTP. The matching passed the same
    endpoint, model and name rule through six methods.
-3. **Mealie sync: a module of its own.** Login, inventory, lock, import loop and
-   receipts of the sync make up a third of `services/workflows.py` and share
+3. **Mealie sync: a module of its own (done).** Login, inventory, lock, import loop
+   and receipts of the sync made up a third of `services/workflows.py` and shared
    almost nothing with the rest.
 4. **Exports: separate recipe text from file publication.** `exporter_utils.py`
    holds both. Paprika and Markdown also contain the same function for an

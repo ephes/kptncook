@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from kptncook.services import workflows
+from kptncook.services import mealie_sync, workflows
 
 
 def try_lock(directory, results):
-    workflows.SYNC_LOCK_DIR = Path(directory)
-    workflows.SYNC_LOCK_TIMEOUT_SECONDS = 0.1
+    mealie_sync.SYNC_LOCK_DIR = Path(directory)
+    mealie_sync.SYNC_LOCK_TIMEOUT_SECONDS = 0.1
     try:
-        with workflows._mealie_sync_lock():
+        with mealie_sync._mealie_sync_lock():
             results.put("entered")
     except workflows.UserFacingError:
         results.put("refused")
@@ -25,8 +25,8 @@ def test_unsafe_lock_name_refused_promptly(tmp_path, monkeypatch, kind):
     if os.name == "nt" and kind in ("fifo", "public"):
         pytest.skip("Windows has neither FIFOs nor POSIX permissions")
     directory = tmp_path / "locks"
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", directory)
-    with workflows._mealie_sync_lock():
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", directory)
+    with mealie_sync._mealie_sync_lock():
         pass
     lock = next(directory.iterdir())
     lock.unlink()
@@ -90,21 +90,21 @@ class _ReportedOs:
 def test_permission_bits_are_only_checked_on_posix(
     tmp_path, monkeypatch, platform, mode, admitted
 ):
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
-    monkeypatch.setattr(workflows, "os", _ReportedOs(platform, mode))
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(mealie_sync, "os", _ReportedOs(platform, mode))
     if admitted:
-        with workflows._mealie_sync_lock() as warnings:
+        with mealie_sync._mealie_sync_lock() as warnings:
             assert warnings == []
         assert warnings == []
     else:
         with pytest.raises(workflows.UserFacingError, match="sync lock"):
-            with workflows._mealie_sync_lock():
+            with mealie_sync._mealie_sync_lock():
                 pytest.fail("An unsafe lock file admitted sync")
 
 
 def test_replaced_name_refuses_and_closes_open_descriptor(tmp_path, monkeypatch):
-    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
-    acquire = workflows.filelock.Lock.acquire
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", tmp_path / "locks")
+    acquire = mealie_sync.filelock.Lock.acquire
     opened = []
 
     def replace_name(lock):
@@ -115,8 +115,8 @@ def test_replaced_name_refuses_and_closes_open_descriptor(tmp_path, monkeypatch)
         name.touch(mode=0o600)
         return handle
 
-    monkeypatch.setattr(workflows.filelock.Lock, "acquire", replace_name)
+    monkeypatch.setattr(mealie_sync.filelock.Lock, "acquire", replace_name)
     with pytest.raises(workflows.UserFacingError, match="sync lock"):
-        with workflows._mealie_sync_lock():
+        with mealie_sync._mealie_sync_lock():
             pytest.fail("A replaced lock name admitted sync")
     assert opened[0].closed

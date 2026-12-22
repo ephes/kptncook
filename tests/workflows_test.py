@@ -12,7 +12,7 @@ from pydantic_core import PydanticSerializationError
 from kptncook.models import Recipe
 from kptncook.repositories import RecipeInDb, RecipeListInDb
 from kptncook.services import repository as repository_service
-from kptncook.services import workflows
+from kptncook.services import mealie_sync, workflows
 from kptncook.services.repository import InvalidStoredRecipe, RepositoryRecipesResult
 
 
@@ -210,28 +210,28 @@ def test_sync_with_mealie_reports_name_collisions_and_other_failures(
 
     fake_client = FakeClient()
 
-    monkeypatch.setattr(workflows, "get_mealie_client", lambda: fake_client)
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: fake_client)
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "get_kptncook_recipes_from_mealie",
         lambda _client: [],
     )
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(
             recipes=repository_recipes,
             invalid_entries=[warning],
         ),
     )
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "kptncook_to_mealie",
         lambda recipe: mealie_recipes[repository_recipes.index(recipe)],
     )
 
     with caplog.at_level(logging.WARNING):
-        result = workflows.sync_with_mealie_result()
+        result = mealie_sync.sync_with_mealie_result()
 
     assert result.created_count == 1
     assert result.invalid_repository_entries == [warning]
@@ -259,17 +259,17 @@ def _patch_sync_sources(monkeypatch, minimal, fake_client, count: int) -> None:
         )
         for index, recipe in enumerate(repository_recipes, start=1)
     ]
-    monkeypatch.setattr(workflows, "get_mealie_client", lambda: fake_client)
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: fake_client)
     monkeypatch.setattr(
-        workflows, "get_kptncook_recipes_from_mealie", lambda _client: []
+        mealie_sync, "get_kptncook_recipes_from_mealie", lambda _client: []
     )
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(recipes=repository_recipes, invalid_entries=[]),
     )
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "kptncook_to_mealie",
         lambda recipe: mealie_recipes[repository_recipes.index(recipe)],
     )
@@ -295,7 +295,7 @@ def test_sync_with_mealie_continues_after_connection_and_unexpected_errors(
 
     _patch_sync_sources(monkeypatch, minimal, FakeClient(), 3)
 
-    result = workflows.sync_with_mealie_result()
+    result = mealie_sync.sync_with_mealie_result()
 
     assert seen_ids == ["recipe-1", "recipe-2", "recipe-3"]
     assert result.created_count == 1
@@ -303,7 +303,7 @@ def test_sync_with_mealie_continues_after_connection_and_unexpected_errors(
     assert result.failed_recipes[0].recipe_name == "Minimal Recipe"
     assert "Request failed: connection error" in result.failed_recipes[0].reason
     assert "outcome is unknown" in result.failed_recipes[0].reason
-    assert result.failed_recipes[1] == workflows.MealieSyncFailure(
+    assert result.failed_recipes[1] == mealie_sync.MealieSyncFailure(
         "recipe-2", "Minimal Recipe", "Local processing error (ValueError)"
     )
 
@@ -322,7 +322,7 @@ def test_sync_with_mealie_reports_name_clash_with_other_kptncook_recipe(
 
     _patch_sync_sources(monkeypatch, minimal, FakeClient(), 1)
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "get_kptncook_recipes_from_mealie",
         lambda _client: [
             SimpleNamespace(
@@ -332,7 +332,7 @@ def test_sync_with_mealie_reports_name_clash_with_other_kptncook_recipe(
         ],
     )
 
-    result = workflows.sync_with_mealie_result()
+    result = mealie_sync.sync_with_mealie_result()
 
     assert len(result.failed_recipes) == 1
     assert result.failed_recipes[0].recipe_name == "Minimal Recipe"
@@ -367,27 +367,27 @@ def test_sync_with_mealie_prefilters_recipes_already_present_in_mealie(
 
     fake_client = FakeClient()
 
-    monkeypatch.setattr(workflows, "get_mealie_client", lambda: fake_client)
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: fake_client)
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "get_kptncook_recipes_from_mealie",
         lambda _client: [mealie_recipes[0]],
     )
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(
             recipes=repository_recipes,
             invalid_entries=[],
         ),
     )
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "kptncook_to_mealie",
         lambda recipe: mealie_recipes[repository_recipes.index(recipe)],
     )
 
-    result = workflows.sync_with_mealie_result()
+    result = mealie_sync.sync_with_mealie_result()
 
     assert result.created_count == 1
     assert result.invalid_repository_entries == []
@@ -418,10 +418,10 @@ def test_sync_with_mealie_attempts_each_stored_identity_once(
         return SimpleNamespace(slug=f"created-{oid}")
 
     client = SimpleNamespace(create_recipe=create_recipe, close=Mock())
-    monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
-    monkeypatch.setattr(workflows, "get_kptncook_recipes_from_mealie", lambda _: [])
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
+    monkeypatch.setattr(mealie_sync, "get_kptncook_recipes_from_mealie", lambda _: [])
 
-    result = workflows.sync_with_mealie_result()
+    result = mealie_sync.sync_with_mealie_result()
 
     assert attempted == ["recipe-1", "recipe-2"]
     assert result.invalid_repository_entries == []
@@ -435,8 +435,8 @@ def test_sync_with_mealie_attempts_each_stored_identity_once(
 
 
 def test_sync_result_defaults_do_not_share_failure_lists():
-    first = workflows.SyncWithMealieResult(0, [])
-    second = workflows.SyncWithMealieResult(0, [])
+    first = mealie_sync.SyncWithMealieResult(0, [])
+    second = mealie_sync.SyncWithMealieResult(0, [])
 
     assert first.failed_recipes == []
     assert first.failed_recipes is not second.failed_recipes
@@ -478,14 +478,14 @@ def test_sync_with_mealie_continues_after_create_failure(
                 raise error
             return SimpleNamespace(slug="created-recipe-2")
 
-    monkeypatch.setattr(workflows, "get_mealie_client", FakeClient)
-    monkeypatch.setattr(workflows, "get_kptncook_recipes_from_mealie", lambda _: [])
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", FakeClient)
+    monkeypatch.setattr(mealie_sync, "get_kptncook_recipes_from_mealie", lambda _: [])
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(recipes, []),
     )
-    result = workflows.sync_with_mealie_result()
+    result = mealie_sync.sync_with_mealie_result()
 
     assert result.created_count == 1
     assert created_ids == ["recipe-1", "recipe-2"]  # No retry or deletion.
@@ -505,7 +505,7 @@ def test_sync_with_mealie_continues_without_exposing_conversion_error(
     monkeypatch, minimal, caplog
 ):
     recipes = [_recipe(minimal, oid=f"recipe-{index}") for index in (1, 2)]
-    real_convert = workflows.kptncook_to_mealie
+    real_convert = mealie_sync.kptncook_to_mealie
     sentinel = "synthetic-private-recipe-value"
     created_ids = []
 
@@ -522,23 +522,23 @@ def test_sync_with_mealie_continues_without_exposing_conversion_error(
             created_ids.append(recipe.extras["kptncook_id"])
             return SimpleNamespace(slug="created-recipe-2")
 
-    monkeypatch.setattr(workflows, "get_mealie_client", FakeClient)
-    monkeypatch.setattr(workflows, "get_kptncook_recipes_from_mealie", lambda _: [])
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", FakeClient)
+    monkeypatch.setattr(mealie_sync, "get_kptncook_recipes_from_mealie", lambda _: [])
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(recipes, []),
     )
-    monkeypatch.setattr(workflows, "kptncook_to_mealie", convert)
+    monkeypatch.setattr(mealie_sync, "kptncook_to_mealie", convert)
 
-    result = workflows.sync_with_mealie_result()
+    result = mealie_sync.sync_with_mealie_result()
 
     assert result.created_count == 1
     assert created_ids == ["recipe-2"]
     [failure] = result.failed_recipes
     assert sentinel not in failure.reason
     assert sentinel not in caplog.text
-    assert failure == workflows.MealieSyncFailure(
+    assert failure == mealie_sync.MealieSyncFailure(
         "recipe-1", "Minimal Recipe", "Local processing error (ValidationError)"
     )
     assert "Minimal Recipe (recipe-1)" in caplog.text
@@ -547,17 +547,17 @@ def test_sync_with_mealie_continues_without_exposing_conversion_error(
 
 def test_sync_with_mealie_count_wrapper_does_not_hide_failures(monkeypatch):
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "sync_with_mealie_result",
-        lambda: workflows.SyncWithMealieResult(
+        lambda: mealie_sync.SyncWithMealieResult(
             created_count=1,
             invalid_repository_entries=[],
-            failed_recipes=[workflows.MealieSyncFailure("recipe-1", "Soup", "bad")],
+            failed_recipes=[mealie_sync.MealieSyncFailure("recipe-1", "Soup", "bad")],
         ),
     )
 
     with pytest.raises(workflows.UserFacingError, match="Soup.*recipe-1.*bad"):
-        workflows.sync_with_mealie()
+        mealie_sync.sync_with_mealie()
 
 
 def test_backup_kptncook_favorites_resolves_and_saves_recipes(monkeypatch, minimal):

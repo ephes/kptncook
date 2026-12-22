@@ -12,7 +12,7 @@ from kptncook.exporter_utils import get_step_text, replace_timers_in_step
 from kptncook.models import Recipe
 from kptncook.repositories import RecipeRepository
 from kptncook.services import repository as service
-from kptncook.services import workflows
+from kptncook.services import mealie_sync, workflows
 
 
 def ingredient(quantity):
@@ -160,12 +160,12 @@ def test_invalid_stored_numeric_recipe_never_reaches_export(
         # rejected later, when individual recipe models are built.
         if format == "mealie":
             client = Mock()
-            monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+            monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
             monkeypatch.setattr(
-                workflows, "get_kptncook_recipes_from_mealie", lambda client: []
+                mealie_sync, "get_kptncook_recipes_from_mealie", lambda client: []
             )
             downstream = client.create_recipe
-            run = workflows.sync_with_mealie_result
+            run = mealie_sync.sync_with_mealie_result
         else:
             downstream = Mock()
             exporter = getattr(workflows, f"{format.capitalize()}Exporter")
@@ -183,11 +183,11 @@ def test_invalid_stored_numeric_recipe_never_reaches_export(
 
     if format == "mealie":
         client = Mock()
-        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
         monkeypatch.setattr(
-            workflows, "get_kptncook_recipes_from_mealie", lambda client: []
+            mealie_sync, "get_kptncook_recipes_from_mealie", lambda client: []
         )
-        result = workflows.sync_with_mealie_result()
+        result = mealie_sync.sync_with_mealie_result()
         client.create_recipe.assert_not_called()
         client.close.assert_called_once()
     else:

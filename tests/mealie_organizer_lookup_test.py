@@ -23,7 +23,7 @@ from kptncook.mealie import (
 )
 from kptncook.mealie_organizers import TAGS, UNITS
 from kptncook.models import Recipe
-from kptncook.services import workflows
+from kptncook.services import mealie_sync
 from kptncook.services.repository import RepositoryRecipesResult
 
 ORGANIZERS = ("units", "foods", "organizers/tags")
@@ -257,7 +257,7 @@ def test_refused_tag_creation_names_the_tag(status):
         with pytest.raises(httpx.HTTPStatusError) as caught:
             client.create_recipe(_recipe(tags=["main_dish"]))
     assert caught.value.response.status_code == status
-    reason = workflows._describe_mealie_failure(caught.value)
+    reason = mealie_sync._describe_mealie_failure(caught.value)
     assert f"HTTP {status} while creating tag 'main_dish' in Mealie" in reason
     assert server.writes == []
 
@@ -290,17 +290,17 @@ def _converted(recipe):
 def _sync(monkeypatch, server, recipes):
     http = httpx.Client(transport=httpx.MockTransport(server.handle))
     monkeypatch.setattr(
-        workflows,
+        mealie_sync,
         "get_mealie_client",
         lambda: MealieApiClient("https://mealie.example/api", client=http),
     )
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult(recipes, []),
     )
-    monkeypatch.setattr(workflows, "kptncook_to_mealie", _converted)
-    return workflows.sync_with_mealie_result()
+    monkeypatch.setattr(mealie_sync, "kptncook_to_mealie", _converted)
+    return mealie_sync.sync_with_mealie_result()
 
 
 @pytest.mark.parametrize("count", [10, 100])

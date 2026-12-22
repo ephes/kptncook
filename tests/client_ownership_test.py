@@ -6,7 +6,7 @@ import pytest
 from kptncook.api import KptnCookClient
 from kptncook.http_client import BaseHttpClient, DEFAULT_REQUEST_TIMEOUT
 from kptncook.mealie import MealieApiClient
-from kptncook.services import workflows
+from kptncook.services import mealie_sync, workflows
 from kptncook.config import settings
 from kptncook.models import Recipe
 from kptncook.repositories import RecipeInDb
@@ -151,7 +151,7 @@ class OwnedClient:
 @pytest.mark.parametrize("mode", ["missing", "failed", "healthy"])
 def test_factory_ownership(monkeypatch, mode):
     client = OwnedClient()
-    monkeypatch.setattr(workflows, "MealieApiClient", lambda *a, **kw: client)
+    monkeypatch.setattr(mealie_sync, "MealieApiClient", lambda *a, **kw: client)
     monkeypatch.setattr(
         settings, "mealie_api_token", "synthetic" if mode == "healthy" else None
     )
@@ -162,12 +162,12 @@ def test_factory_ownership(monkeypatch, mode):
         settings, "mealie_password", "password" if mode == "failed" else None
     )
     if mode == "healthy":
-        assert workflows.get_mealie_client() is client
+        assert mealie_sync.get_mealie_client() is client
         assert client.closes == 0
         client.close()
     else:
         with pytest.raises(workflows.UserFacingError):
-            workflows.get_mealie_client()
+            mealie_sync.get_mealie_client()
     assert client.closes == 1
 
 
@@ -190,14 +190,14 @@ def test_sync_always_closes_owned_client(monkeypatch, minimal, failure):
             raise RuntimeError("recipe")
 
     client.create_recipe = create
-    monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
-    monkeypatch.setattr(workflows, "get_kptncook_recipes_from_mealie", inventory)
-    monkeypatch.setattr(workflows, "load_kptncook_recipes_from_repository", repository)
+    monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
+    monkeypatch.setattr(mealie_sync, "get_kptncook_recipes_from_mealie", inventory)
+    monkeypatch.setattr(mealie_sync, "load_repository_recipes", repository)
     if failure in ("inventory", "repository"):
         with pytest.raises(RuntimeError, match=failure):
-            workflows.sync_with_mealie_result()
+            mealie_sync.sync_with_mealie_result()
     else:
-        result = workflows.sync_with_mealie_result()
+        result = mealie_sync.sync_with_mealie_result()
         assert result.created_count == (0 if failure else 1)
         assert len(result.failed_recipes) == (1 if failure else 0)
     assert client.closes == 1

@@ -26,13 +26,16 @@ from kptncook.services.discovery import (
     normalize_ingredient_ids,
     normalize_tags,
 )
+from kptncook.services.mealie_sync import (
+    MealieSyncProgress,
+    sync_with_mealie_result as sync_with_mealie_workflow,
+)
 from kptncook.services.repository import (
     InvalidStoredRecipe,
     list_repository_ids,
     save_recipe_entries,
 )
 from kptncook.services.workflows import (
-    MealieSyncProgress,
     UserFacingError,
     backup_kptncook_favorites as backup_kptncook_favorites_workflow,
     delete_recipes_by_selection,
@@ -51,7 +54,6 @@ from kptncook.services.workflows import (
     list_popular_ingredients as list_popular_ingredients_workflow,
     save_todays_recipes as save_todays_recipes_workflow,
     search_recipe_by_id as search_recipe_by_id_workflow,
-    sync_with_mealie_result as sync_with_mealie_workflow,
 )
 from kptncook.setup import setup as setup_command
 from kptncook.terminal_output import escape_controls, print_literal

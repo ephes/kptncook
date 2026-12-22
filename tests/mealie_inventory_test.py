@@ -9,7 +9,7 @@ from kptncook import mealie
 from kptncook.mealie import MealieApiClient, RecipeTag
 from kptncook.mealie_organizers import TAGS
 from kptncook.models import Recipe
-from kptncook.services import workflows
+from kptncook.services import mealie_sync, workflows
 from kptncook.services.repository import RepositoryRecipesResult
 
 
@@ -38,15 +38,15 @@ def test_invalid_recipe_inventory_stops_sync(monkeypatch, minimal, bad):
         return httpx.Response(200, json={"slug": "valid", "extras": {}})
 
     monkeypatch.setattr(
-        workflows,
-        "load_kptncook_recipes_from_repository",
+        mealie_sync,
+        "load_repository_recipes",
         lambda: RepositoryRecipesResult([Recipe.model_validate(minimal)], []),
     )
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         client = MealieApiClient("https://mealie.example/api", client=http)
-        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
         with pytest.raises(workflows.UserFacingError, match="inventory") as error:
-            workflows.sync_with_mealie_result()
+            mealie_sync.sync_with_mealie_result()
     assert "synthetic-secret" not in str(error.value)
     assert writes == []
 
@@ -103,16 +103,16 @@ def test_incomplete_pagination_refuses_writes(monkeypatch, minimal, endpoint, sc
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         client = MealieApiClient("https://mealie.example/api", client=http)
-        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
         monkeypatch.setattr(
-            workflows,
-            "load_kptncook_recipes_from_repository",
+            mealie_sync,
+            "load_repository_recipes",
             lambda: RepositoryRecipesResult([Recipe.model_validate(minimal)], []),
         )
         error_class = workflows.UserFacingError if endpoint == "recipes" else ValueError
         with pytest.raises(error_class, match="inventory"):
             if endpoint == "recipes":
-                workflows.sync_with_mealie_result()
+                mealie_sync.sync_with_mealie_result()
             else:
                 client._organizers.resolve(TAGS, {RecipeTag(name="new")})
     assert len(requests) <= 2
@@ -200,13 +200,13 @@ def test_recipe_pages_share_a_streaming_byte_budget(
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         client = MealieApiClient("https://mealie.example/api", client=http)
-        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
         monkeypatch.setattr(
-            workflows,
-            "load_kptncook_recipes_from_repository",
+            mealie_sync,
+            "load_repository_recipes",
             lambda: RepositoryRecipesResult([Recipe.model_validate(minimal)], []),
         )
-        monkeypatch.setattr(workflows, "kptncook_to_mealie", lambda recipe: recipe)
+        monkeypatch.setattr(mealie_sync, "kptncook_to_mealie", lambda recipe: recipe)
         monkeypatch.setattr(
             client, "create_recipe", lambda recipe: client.post("/recipes")
         )
@@ -214,7 +214,7 @@ def test_recipe_pages_share_a_streaming_byte_budget(
             with pytest.raises(
                 workflows.UserFacingError, match="inventory.*byte budget"
             ):
-                workflows.sync_with_mealie_result()
+                mealie_sync.sync_with_mealie_result()
         else:
             assert len(client.get_all_recipes()) == 3
 
@@ -249,13 +249,13 @@ def test_fractional_ratings_remain_in_complete_inventory(monkeypatch, minimal):
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         client = MealieApiClient("https://mealie.example/api", client=http)
-        monkeypatch.setattr(workflows, "get_mealie_client", lambda: client)
+        monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
         monkeypatch.setattr(
-            workflows,
-            "load_kptncook_recipes_from_repository",
+            mealie_sync,
+            "load_repository_recipes",
             lambda: RepositoryRecipesResult([Recipe.model_validate(minimal)], []),
         )
-        assert workflows.sync_with_mealie_result().created_count == 0
+        assert mealie_sync.sync_with_mealie_result().created_count == 0
     assert writes == []
 
 
@@ -283,13 +283,13 @@ def test_invalid_detail_reports_inventory_position_and_never_creates(monkeypatch
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
         monkeypatch.setattr(
-            workflows,
+            mealie_sync,
             "get_mealie_client",
             lambda: MealieApiClient("https://mealie.example/api", client=http),
         )
         with pytest.raises(
             workflows.UserFacingError, match="detail at inventory position 2"
         ) as error:
-            workflows.sync_with_mealie_result()
+            mealie_sync.sync_with_mealie_result()
     assert "synthetic-private-data" not in str(error.value)
     assert writes == []

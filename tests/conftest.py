@@ -27,7 +27,7 @@ def reset_grouping_settings(monkeypatch, tmp_path):
     )
     clear_settings_cache()
     monkeypatch.setattr(
-        "kptncook.services.workflows.SYNC_LOCK_DIR", tmp_path / "sync-locks"
+        "kptncook.services.mealie_sync.SYNC_LOCK_DIR", tmp_path / "sync-locks"
     )
     monkeypatch.setattr(settings, "kptncook_group_ingredients_by_typ", False)
     monkeypatch.setattr(settings, "kptncook_ingredient_group_labels", None)

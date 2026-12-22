@@ -39,10 +39,10 @@ from .services.discovery import (
     _extract_ingredient_name,
     _extract_quick_search_entries,
 )
+from .services.mealie_sync import get_mealie_client
 from .services.workflows import (
     _require_access_token,
     get_kptncook_recipes_from_repository,
-    get_mealie_client,
     get_recipe_by_id,
     get_recipe_from_repository_by_oid,
 )

@@ -17,7 +17,7 @@ from kptncook.mealie import (
 from kptncook.mealie_organizers import TAGS
 from kptncook.models import Image
 from kptncook.models import Recipe as KptnCookRecipe
-from kptncook.services import workflows
+from kptncook.services import mealie_sync
 
 
 def test_parse_empty_mealie_recipe_is_valid():
@@ -237,7 +237,7 @@ def test_get_mealie_client_uses_token(monkeypatch):
         def login(self, username, password):
             called["login"] = (username, password)
 
-    monkeypatch.setattr(workflows, "MealieApiClient", FakeClient)
+    monkeypatch.setattr(mealie_sync, "MealieApiClient", FakeClient)
     monkeypatch.setattr(settings, "mealie_api_token", "token-123")
     monkeypatch.setattr(settings, "mealie_username", "user")
     monkeypatch.setattr(settings, "mealie_password", "pass")
@@ -261,7 +261,7 @@ def test_get_mealie_client_uses_username_password(monkeypatch):
         def login(self, username, password):
             called["login"] = (username, password)
 
-    monkeypatch.setattr(workflows, "MealieApiClient", FakeClient)
+    monkeypatch.setattr(mealie_sync, "MealieApiClient", FakeClient)
     monkeypatch.setattr(settings, "mealie_api_token", None)
     monkeypatch.setattr(settings, "mealie_username", "user")
     monkeypatch.setattr(settings, "mealie_password", "pass")
