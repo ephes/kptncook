@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from kptncook import durability, exporter_utils, markdown_exporter
+from kptncook import durability, export_publication, markdown_exporter
 from kptncook.config import get_settings
 from kptncook.exporter_utils import (
     BatchExportError,
@@ -98,7 +98,7 @@ def test_tandoor_batch_receipts_and_cli(recipes, tmp_path, monkeypatch, uncertai
             raise OSError("synthetic sync failure")
 
     monkeypatch.setattr(os, "link", publish)
-    monkeypatch.setattr("kptncook.exporter_utils.fsync_directory", sync)
+    monkeypatch.setattr("kptncook.export_publication.fsync_directory", sync)
     cli = importlib.import_module("kptncook.cli")
     errors = []
 
@@ -163,7 +163,7 @@ def test_markdown_batch_receipts(recipes, monkeypatch, failure):
             raise OSError("synthetic note sync failure")
 
     monkeypatch.setattr(os, "link", publish)
-    monkeypatch.setattr("kptncook.exporter_utils.fsync_directory", sync)
+    monkeypatch.setattr("kptncook.export_publication.fsync_directory", sync)
 
     def parent_sync(directory):
         if failure == "asset-parent-sync" and (out / "Recipe 0.md").exists():
@@ -239,7 +239,7 @@ def test_markdown_counts_published_pair_when_stage_cleanup_fails(
 
     [first_asset] = first_assets
     assert first_asset.relative_to(out).as_posix() in first_note.read_text("utf-8")
-    assert caplog.text.count("Could not clean up Markdown staging directory.") == 1
+    assert caplog.text.count("Could not clean up Markdown staging directory") == 1
     assert "private synthetic cleanup detail" not in caplog.text
 
 
@@ -263,7 +263,7 @@ def test_markdown_cleanup_logging_preserves_publication(
     note = out / "Recipe 0.md"
     unlink = os.unlink
     link = os.link
-    sync = exporter_utils.fsync_directory
+    sync = export_publication.fsync_directory
 
     def fail_staging_unlink(path, *, dir_fd=None):
         name = Path(path).name
@@ -291,9 +291,9 @@ def test_markdown_cleanup_logging_preserves_publication(
 
     monkeypatch.setattr(os, "unlink", fail_staging_unlink)
     monkeypatch.setattr(os, "link", publish)
-    monkeypatch.setattr(exporter_utils, "fsync_directory", sync_publication)
+    monkeypatch.setattr(export_publication, "fsync_directory", sync_publication)
     warning = mocker.patch.object(
-        exporter_utils.logger, "warning", side_effect=RuntimeError("logging failed")
+        export_publication.logger, "warning", side_effect=RuntimeError("logging failed")
     )
 
     if publication == "success":
@@ -352,7 +352,7 @@ def test_markdown_syncs_asset_removal_after_note_failure(
         assert synced[0][0].is_file()
         raise note_error
 
-    monkeypatch.setattr("kptncook.exporter_utils.fsync_directory", sync)
+    monkeypatch.setattr("kptncook.export_publication.fsync_directory", sync)
     monkeypatch.setattr("kptncook.markdown_exporter.fsync_directory", sync)
     monkeypatch.setattr(Path, "write_bytes", fail_note)
     if rollback == "logging-fails":

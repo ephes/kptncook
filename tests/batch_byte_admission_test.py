@@ -5,7 +5,7 @@ import zipfile
 import httpx
 import pytest
 
-from kptncook import exporter_utils, image_download
+from kptncook import export_publication, image_download
 from kptncook.config import get_settings
 from kptncook.http_errors import UserFacingError
 from kptncook.markdown_exporter import MarkdownExporter
@@ -101,7 +101,7 @@ def scratch(tmp_path, monkeypatch):
 @pytest.mark.parametrize("mode", ["partial", "exact", "oversized", "declared"])
 def test_combined_archive_assets_are_cumulative(batch, out, scratch, monkeypatch, mode):
     monkeypatch.setattr(
-        exporter_utils, "MAX_ARCHIVE_ASSET_BYTES", 8 if mode == "exact" else 12
+        export_publication, "MAX_ARCHIVE_ASSET_BYTES", 8 if mode == "exact" else 12
     )
     if mode == "oversized":
         monkeypatch.setattr(image_download, "MAX_IMAGE_BYTES", 6)
@@ -132,7 +132,7 @@ def test_separate_files_do_not_share_asset_allowance(
     batch, out, scratch, monkeypatch, kind
 ):
     # Every cover uses the whole allowance of its own recipe.
-    monkeypatch.setattr(exporter_utils, "MAX_RECIPE_ASSET_BYTES", 8)
+    monkeypatch.setattr(export_publication, "MAX_RECIPE_ASSET_BYTES", 8)
     streams = serve_covers(monkeypatch, [2] * 5)
     assert len(export_files(kind, batch)) == 5
     assert [stream.chunks for stream in streams] == [2] * 5
@@ -144,7 +144,7 @@ def test_separate_files_do_not_share_asset_allowance(
 def test_oversized_recipe_assets_stop_with_receipts(
     batch, out, scratch, monkeypatch, kind, mode
 ):
-    monkeypatch.setattr(exporter_utils, "MAX_RECIPE_ASSET_BYTES", 8)
+    monkeypatch.setattr(export_publication, "MAX_RECIPE_ASSET_BYTES", 8)
     sentinel = out / "old.zip"
     sentinel.write_bytes(b"keep")
     streams = serve_covers(
@@ -181,7 +181,7 @@ def test_oversized_recipe_assets_stop_with_receipts(
 def test_markdown_cover_fallback_shares_asset_allowance(
     minimal, monkeypatch, asset_limit
 ):
-    monkeypatch.setattr(exporter_utils, "MAX_RECIPE_ASSET_BYTES", asset_limit)
+    monkeypatch.setattr(export_publication, "MAX_RECIPE_ASSET_BYTES", asset_limit)
     minimal["steps"][0]["image"]["url"] = "https://example.test/step"
     minimal["imageList"][0]["url"] = "https://example.test/cover"
     requests = []
@@ -215,8 +215,8 @@ def test_markdown_cover_fallback_shares_asset_allowance(
 def test_output_allowance_refuses_before_partial_final(
     batch, tmp_path, monkeypatch, kind
 ):
-    monkeypatch.setattr(exporter_utils, "MAX_ARCHIVE_OUTPUT_BYTES", 1)
-    monkeypatch.setattr(exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", 1)
+    monkeypatch.setattr(export_publication, "MAX_ARCHIVE_OUTPUT_BYTES", 1)
+    monkeypatch.setattr(export_publication, "MAX_RECIPE_OUTPUT_BYTES", 1)
     monkeypatch.chdir(tmp_path)
     for recipe in batch:
         recipe.image_list = []
@@ -246,19 +246,19 @@ def test_separate_files_do_not_share_output_allowance(
     for recipe in batch:
         recipe.image_list = []
     totals = []
-    charge = exporter_utils.ExportBudget.charge_output
+    charge = export_publication.ExportBudget.charge_output
 
     def observe(self, amount):
         charge(self, amount)
         totals.append(self.output_bytes)
 
-    monkeypatch.setattr(exporter_utils.ExportBudget, "charge_output", observe)
+    monkeypatch.setattr(export_publication.ExportBudget, "charge_output", observe)
     baseline = tmp_path / "baseline"
     baseline.mkdir()
     monkeypatch.chdir(baseline)
     get_settings().root = baseline
     export_files(kind, batch[:1])
-    monkeypatch.setattr(exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", totals[-1] + 64)
+    monkeypatch.setattr(export_publication, "MAX_RECIPE_OUTPUT_BYTES", totals[-1] + 64)
     out = tmp_path / "actual"
     out.mkdir()
     monkeypatch.chdir(out)
@@ -282,7 +282,7 @@ def test_separate_files_do_not_share_output_allowance(
 
 
 def test_paprika_charges_archive_member_growth(batch, out, scratch, monkeypatch):
-    monkeypatch.setattr(exporter_utils, "MAX_ARCHIVE_OUTPUT_BYTES", 8 * 1024)
+    monkeypatch.setattr(export_publication, "MAX_ARCHIVE_OUTPUT_BYTES", 8 * 1024)
     batch[0].image_list = []
     from_file = zipfile.ZipInfo.from_file
 

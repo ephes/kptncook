@@ -8,7 +8,7 @@ from contextlib import suppress
 import httpx
 
 from .image_origin import is_allowed_image_url
-from .exporter_utils import ExportBudget
+from .export_publication import ExportBudget
 
 logger = logging.getLogger(__name__)
 

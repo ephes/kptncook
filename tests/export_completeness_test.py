@@ -9,7 +9,7 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
-from kptncook.exporter_utils import move_to_free_target
+from kptncook.export_publication import move_to_free_target
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.mealie import kptncook_to_mealie
 from kptncook.models import Recipe

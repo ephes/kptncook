@@ -15,8 +15,7 @@ import logging
 import os
 import uuid
 import tempfile
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path, PurePath
 from typing import Any
@@ -25,22 +24,24 @@ import httpx
 
 from kptncook.config import get_settings
 from kptncook.durability import fsync_directory
-from kptncook.exporter_utils import (
+from kptncook.export_publication import (
     BatchExportError,
     BudgetedWriter,
     ExportBudget,
     ExportLimitError,
     ExportPublicationUncertain,
-    validate_export_batch_size,
-    asciify_string,
     bounded_export_filename,
-    get_cover,
-    format_quantity,
-    ingredient_name,
-    get_step_text,
     move_to_free_target,
-    write_zip,
+    staging_directory,
+    validate_export_batch_size,
     validate_export_id,
+    write_zip,
+)
+from kptncook.exporter_utils import (
+    asciify_string,
+    format_ingredient_line,
+    get_cover,
+    get_step_text,
 )
 from kptncook.image_download import download_image
 from kptncook.ingredient_groups import iter_ingredient_groups
@@ -49,7 +50,6 @@ from kptncook.models import (
     Ingredient,
     Recipe,
     localized_fallback,
-    scale_quantity,
 )
 from kptncook.terminal_output import escape_controls
 
@@ -131,7 +131,7 @@ class PaprikaExporter:
         index = -1
         failed_recipe_id = "archive"
         try:
-            with self._staging_directory() as tmp_dir:
+            with staging_directory("Paprika") as tmp_dir:
                 entries = []
                 for index, (identifier, recipe) in enumerate(unique.items()):
                     failed_recipe_id = identifier
@@ -173,7 +173,7 @@ class PaprikaExporter:
             remaining = len(unique) - index - 1
             budget = ExportBudget()
             try:
-                with self._staging_directory() as tmp_dir:
+                with staging_directory("Paprika") as tmp_dir:
                     entry = self._stage_member(tmp_dir, identifier, recipe, budget)
                     target = self._publish_archive(
                         tmp_dir,
@@ -208,20 +208,6 @@ class PaprikaExporter:
         # Retain only recipe references, with the same last-identity-wins policy
         # as get_export_data; serialized covers/JSON live for one recipe only.
         return {recipe.id.oid: recipe for recipe in recipes}
-
-    @contextmanager
-    def _staging_directory(self) -> Iterator[Path]:
-        scratch = tempfile.TemporaryDirectory()
-        try:
-            yield Path(scratch.name)
-        finally:
-            try:
-                scratch.cleanup()
-            except OSError:
-                with suppress(Exception):
-                    logger.warning(
-                        "Could not clean up Paprika staging directory %s", scratch.name
-                    )
 
     def _stage_member(
         self, tmp_dir: Path, identifier: str, recipe: Recipe, budget: ExportBudget
@@ -378,16 +364,9 @@ class PaprikaExporter:
         return "\n".join(lines) + "\n"
 
     def format_ingredient_line(self, ingredient: Ingredient, servings: int = 1) -> str:
-        parts: list[str] = []
-        quantity = scale_quantity(ingredient.quantity, servings)
-        if quantity:
-            parts.append(format_quantity(quantity))
-        if ingredient.measure:
-            parts.append(ingredient.measure)
-        name = ingredient_name(ingredient.ingredient, get_settings().kptncook_lang)
-        if name:
-            parts.append(name)
-        return " ".join(part for part in parts if part).strip()
+        return format_ingredient_line(
+            ingredient, servings, get_settings().kptncook_lang
+        )
 
     def get_export_data(self, recipes: list[Recipe]) -> dict[str, str]:
         for recipe in recipes:

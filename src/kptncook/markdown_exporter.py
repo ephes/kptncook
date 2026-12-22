@@ -12,33 +12,33 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-import tempfile
-from contextlib import suppress
-
-import httpx
 from collections.abc import Iterable
+from contextlib import suppress
 from datetime import date
 from itertools import islice
 from pathlib import Path
 from urllib.parse import urldefrag
 
+import httpx
 from pathvalidate import sanitize_filename
 
-from . import exporter_utils
+from . import export_publication
 from .config import get_settings
 from .durability import fsync_directory
 from .http_errors import UserFacingError
-from .exporter_utils import (
+from .export_publication import (
     BatchExportError,
     ExportBudget,
     ExportPublicationUncertain,
-    get_cover,
-    format_quantity,
-    ingredient_name,
     move_to_free_target,
+    staging_directory,
+    validate_export_id,
+)
+from .exporter_utils import (
+    format_ingredient_line,
+    get_cover,
     recipe_source_segment,
     replace_timers_in_step,
-    validate_export_id,
 )
 from .image_download import detect_image_extension, download_image
 from .image_origin import ImageOriginError
@@ -51,7 +51,6 @@ from .models import (
     RecipeStep,
     localized_fallback,
     normalize_language,
-    scale_quantity,
 )
 
 logger = logging.getLogger(__name__)
@@ -139,8 +138,8 @@ class MarkdownExporter:
 
     def export(self, recipes: Iterable[Recipe]) -> list[Path]:
         export_date = date.today()
-        recipes = list(islice(recipes, exporter_utils.MAX_RECIPES + 1))
-        exporter_utils.validate_export_batch_size(len(recipes))
+        recipes = list(islice(recipes, export_publication.MAX_RECIPES + 1))
+        export_publication.validate_export_batch_size(len(recipes))
         for recipe in recipes:
             recipe.validate_scaled_quantities(self.servings_for(recipe))
             validate_export_id(recipe.id.oid)
@@ -166,89 +165,34 @@ class MarkdownExporter:
                     )
                     or "recipe"
                 )
-                base = sanitize_filename(title)
+                stem = sanitize_filename(title)
                 image = self._download_recipe_image(recipe, budget=budget)
-                scratch = tempfile.TemporaryDirectory(dir=out_dir, prefix=".kptncook-")
-                try:
-                    staging = Path(scratch.name)
+                with staging_directory("Markdown", out_dir) as staging:
+                    if image is not None:
+                        asset_path = self._publish_image(
+                            image, staging, out_dir, budget
+                        )
                     try:
-                        if image is not None:
-                            image_bytes, extension = image
-                            suffix = f".{extension}"
-                            staged_asset = staging / f"image{suffix}"
-                            budget.charge_output(len(image_bytes))
-                            with staged_asset.open("xb") as asset:
-                                if asset.write(image_bytes) != len(image_bytes):
-                                    raise UserFacingError(
-                                        "Incomplete Markdown image staging write"
-                                    )
-                            assets = out_dir / "assets"
-                            assets.mkdir(exist_ok=True)
-                            try:
-                                # Persist the assets directory's name before publishing
-                                # its contents and then the referring note.
-                                fsync_directory(out_dir)
-                            except OSError as exc:
-                                raise UserFacingError(
-                                    "Could not sync the Markdown assets directory entry."
-                                ) from exc
-                            asset_path = move_to_free_target(
-                                staged_asset,
-                                assets,
-                                uuid.uuid4().hex,
-                                suffix,
-                                budget=budget,
-                            )
-                        image_path = (
-                            asset_path.relative_to(out_dir).as_posix()
-                            if asset_path
-                            else None
-                        )
                         content = self.render_recipe(
-                            recipe, image_path=image_path, export_date=export_date
+                            recipe,
+                            image_path=asset_path.relative_to(out_dir).as_posix()
+                            if asset_path
+                            else None,
+                            export_date=export_date,
                         )
-                        staged_note = staging / "note.md"
-                        note_bytes = content.encode("utf-8")
-                        budget.charge_output(len(note_bytes))
-                        if staged_note.write_bytes(note_bytes) != len(note_bytes):
-                            raise UserFacingError(
-                                "Incomplete Markdown note staging write"
-                            )
-                        out_path = move_to_free_target(
-                            staged_note,
-                            out_dir,
-                            base,
-                            ".md",
-                            recipe.id.oid,
-                            budget=budget,
+                        out_path = self._publish_note(
+                            content, staging, out_dir, stem, recipe.id.oid, budget
                         )
                     except ExportPublicationUncertain:
-                        # The asset or its referring note may be visible.
-                        # Keep referenced assets while publication is uncertain.
+                        # The note may be visible: keep the asset it refers to.
                         raise
                     except BaseException:
                         if asset_path is not None:
-                            try:
-                                asset_path.unlink(missing_ok=True)
-                                fsync_directory(asset_path.parent)
-                            except OSError:
-                                with suppress(Exception):
-                                    logger.warning(
-                                        "Markdown asset cleanup is uncertain for %s",
-                                        asset_path,
-                                    )
+                            self._remove_unreferenced_asset(asset_path)
                         raise
                     written.append(out_path)
                     if asset_path is not None:
                         written_assets.append(asset_path)
-                finally:
-                    try:
-                        scratch.cleanup()
-                    except OSError:
-                        with suppress(Exception):
-                            logger.warning(
-                                "Could not clean up Markdown staging directory."
-                            )
             except Exception as exc:
                 raise BatchExportError(
                     written,
@@ -262,6 +206,58 @@ class MarkdownExporter:
                     else (),
                 ) from exc
         return written
+
+    @staticmethod
+    def _publish_image(
+        image: tuple[bytes, str], staging: Path, out_dir: Path, budget: ExportBudget
+    ) -> Path:
+        image_bytes, extension = image
+        suffix = f".{extension}"
+        staged_asset = staging / f"image{suffix}"
+        budget.charge_output(len(image_bytes))
+        with staged_asset.open("xb") as asset:
+            if asset.write(image_bytes) != len(image_bytes):
+                raise UserFacingError("Incomplete Markdown image staging write")
+        assets = out_dir / "assets"
+        assets.mkdir(exist_ok=True)
+        try:
+            # Persist the assets directory's name before publishing its contents
+            # and then the referring note.
+            fsync_directory(out_dir)
+        except OSError as exc:
+            raise UserFacingError(
+                "Could not sync the Markdown assets directory entry."
+            ) from exc
+        return move_to_free_target(
+            staged_asset, assets, uuid.uuid4().hex, suffix, budget=budget
+        )
+
+    @staticmethod
+    def _publish_note(
+        content: str,
+        staging: Path,
+        out_dir: Path,
+        stem: str,
+        identifier: str,
+        budget: ExportBudget,
+    ) -> Path:
+        staged_note = staging / "note.md"
+        note_bytes = content.encode("utf-8")
+        budget.charge_output(len(note_bytes))
+        if staged_note.write_bytes(note_bytes) != len(note_bytes):
+            raise UserFacingError("Incomplete Markdown note staging write")
+        return move_to_free_target(
+            staged_note, out_dir, stem, ".md", identifier, budget=budget
+        )
+
+    @staticmethod
+    def _remove_unreferenced_asset(asset_path: Path) -> None:
+        try:
+            asset_path.unlink(missing_ok=True)
+            fsync_directory(asset_path.parent)
+        except OSError:
+            with suppress(Exception):
+                logger.warning("Markdown asset cleanup is uncertain for %s", asset_path)
 
     def _download_recipe_image(
         self, recipe: Recipe, *, budget: ExportBudget | None = None
@@ -441,13 +437,6 @@ class MarkdownExporter:
         return lines
 
     def format_ingredient_line(self, ingredient: Ingredient, servings: int = 1) -> str:
-        parts: list[str] = []
-        quantity = scale_quantity(ingredient.quantity, servings)
-        if quantity:
-            parts.append(format_quantity(quantity))
-        if ingredient.measure:
-            parts.append(ingredient.measure)
-        name = ingredient_name(ingredient.ingredient, get_settings().kptncook_lang)
-        if name:
-            parts.append(name)
-        return " ".join(part for part in parts if part).strip()
+        return format_ingredient_line(
+            ingredient, servings, get_settings().kptncook_lang
+        )

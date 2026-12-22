@@ -6,7 +6,6 @@ Tandoor expects a zip archive with a recipe.json file and an optional image.jpg.
 
 import json
 import logging
-import tempfile
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -14,20 +13,23 @@ from typing import Any
 import httpx
 
 from kptncook.config import get_settings
-from kptncook.exporter_utils import (
+from kptncook.export_publication import (
     BatchExportError,
     ExportBudget,
-    asciify_string,
-    bounded_export_filename,
-    get_cover,
-    ingredient_name,
-    get_step_text,
-    move_to_free_target,
-    recipe_source_segment,
-    write_zip,
-    validate_export_id,
-    validate_export_batch_size,
     ZipContent,
+    bounded_export_filename,
+    move_to_free_target,
+    staging_directory,
+    validate_export_batch_size,
+    validate_export_id,
+    write_zip,
+)
+from kptncook.exporter_utils import (
+    asciify_string,
+    get_cover,
+    get_step_text,
+    ingredient_name,
+    recipe_source_segment,
 )
 from kptncook.image_download import download_image
 from kptncook.ingredient_groups import iter_ingredient_groups
@@ -73,9 +75,8 @@ class TandoorExporter:
         validate_export_id(recipe.id.oid)
         filename = self.get_export_filename(recipe=recipe)
         payload = self.get_recipe_payload(recipe=recipe)
-        scratch = tempfile.TemporaryDirectory()
-        try:
-            zip_path = Path(scratch.name) / filename
+        with staging_directory("Tandoor") as staging:
+            zip_path = staging / filename
             entries: list[tuple[str, ZipContent]] = [
                 (
                     "recipe.json",
@@ -95,14 +96,6 @@ class TandoorExporter:
                 disambiguator=recipe.id.oid,
                 budget=budget,
             )
-        finally:
-            try:
-                scratch.cleanup()
-            except OSError:
-                with suppress(Exception):
-                    logger.warning(
-                        "Could not clean up Tandoor staging directory %s", scratch.name
-                    )
         return target.name
 
     def get_export_filename(self, recipe: Recipe) -> str:

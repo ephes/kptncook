@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from kptncook import exporter_utils
-from kptncook.exporter_utils import move_to_free_target
+from kptncook import export_publication
+from kptncook.export_publication import move_to_free_target
 from kptncook.http_errors import UserFacingError
 
 
@@ -64,8 +64,8 @@ def test_random_fallback_retains_uncertain_publication(tmp_path, monkeypatch):
         raise OSError("synthetic sync failure")
 
     monkeypatch.setattr(os, "link", collisions)
-    monkeypatch.setattr(exporter_utils, "fsync_directory", refuse_sync)
-    with pytest.raises(exporter_utils.ExportPublicationUncertain) as caught:
+    monkeypatch.setattr(export_publication, "fsync_directory", refuse_sync)
+    with pytest.raises(export_publication.ExportPublicationUncertain) as caught:
         move_to_free_target(source, tmp_path, "name", ".zip")
     assert caught.value.target == tmp_path / attempts[-1]
     assert caught.value.target.read_bytes() == b"complete"
@@ -80,8 +80,8 @@ def test_publication_copy_consumes_output_allowance(tmp_path, monkeypatch, allow
     out.mkdir()
     sentinel = out / "previous.zip"
     sentinel.write_bytes(b"keep")
-    monkeypatch.setattr(exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", allowance)
-    budget = exporter_utils.ExportBudget()
+    monkeypatch.setattr(export_publication, "MAX_RECIPE_OUTPUT_BYTES", allowance)
+    budget = export_publication.ExportBudget()
     if allowance == 5:
         with pytest.raises(UserFacingError, match="output.*allowance"):
             move_to_free_target(source, out, "name", ".zip", budget=budget)

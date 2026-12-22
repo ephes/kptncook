@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from kptncook import exporter_utils
+from kptncook import export_publication
 from kptncook.config import get_settings, settings
 from kptncook.http_errors import UserFacingError
 from kptncook.markdown_exporter import MarkdownExporter
@@ -234,14 +234,16 @@ def test_export_reuses_utf8_bytes_at_output_limit(exporter, monkeypatch):
     monkeypatch.setattr(Path, "write_bytes", record_write)
     # The budget includes both the original note and its copy for publication.
     monkeypatch.setattr(
-        exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", 2 * len(expected) - 1
+        export_publication, "MAX_RECIPE_OUTPUT_BYTES", 2 * len(expected) - 1
     )
-    with pytest.raises(exporter_utils.BatchExportError, match="output byte allowance"):
+    with pytest.raises(
+        export_publication.BatchExportError, match="output byte allowance"
+    ):
         exporter.export([recipe])
     assert not list((settings.root / "export_md").glob("*.md"))
 
     monkeypatch.setattr(
-        exporter_utils, "MAX_RECIPE_OUTPUT_BYTES", 2 * len(expected) + 1
+        export_publication, "MAX_RECIPE_OUTPUT_BYTES", 2 * len(expected) + 1
     )
     (path,) = exporter.export([recipe])
     assert title.encode("utf-8") in path.read_bytes()
@@ -384,7 +386,7 @@ def offline_images(monkeypatch):
 
 
 def test_export_bounds_recipe_iterables(exporter, monkeypatch):
-    monkeypatch.setattr(exporter_utils, "MAX_RECIPES", 2)
+    monkeypatch.setattr(export_publication, "MAX_RECIPES", 2)
     downloads = []
 
     def record_download(recipe, **kwargs):

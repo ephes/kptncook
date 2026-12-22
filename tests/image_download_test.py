@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import httpx
 import pytest
 
-from kptncook import exporter_utils, image_download
+from kptncook import export_publication, image_download
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.mealie import MealieApiClient, RecipeStep, RecipeWithImage
 from kptncook.models import Image, Recipe
@@ -308,13 +308,13 @@ def test_retirement_preserves_transfer_verdict(monkeypatch, caplog, outcome):
         lambda **kw: client_class(transport=transport, **kw),
     )
     if outcome == "budget":
-        monkeypatch.setattr(exporter_utils, "MAX_RECIPE_ASSET_BYTES", 3)
+        monkeypatch.setattr(export_publication, "MAX_RECIPE_ASSET_BYTES", 3)
 
     def download():
         return image_download.download_image(
             "https://images.example/first?key=secret-image-url",
             follow_redirects=True,
-            budget=exporter_utils.ExportBudget(),
+            budget=export_publication.ExportBudget(),
         )
 
     if outcome == "status":
@@ -322,7 +322,9 @@ def test_retirement_preserves_transfer_verdict(monkeypatch, caplog, outcome):
             download()
         assert caught.value.response.status_code == 503
     elif outcome == "budget":
-        with pytest.raises(exporter_utils.ExportLimitError, match="asset.*allowance"):
+        with pytest.raises(
+            export_publication.ExportLimitError, match="asset.*allowance"
+        ):
             download()
     elif outcome == "short":
         with pytest.raises(httpx.RequestError, match="not a complete representation"):

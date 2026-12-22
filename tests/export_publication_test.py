@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from kptncook import exporter_utils
+from kptncook import export_publication
 from kptncook.config import get_settings
 from kptncook.exporter_utils import (
     BatchExportError,
@@ -35,7 +35,7 @@ def test_archive_name_absent_during_copy(tmp_path, monkeypatch):
     source.write_bytes(b"complete synthetic archive")
     out = tmp_path / "out"
     out.mkdir()
-    open_stage = exporter_utils._open_export_stage
+    open_stage = export_publication._open_export_stage
     observed = []
 
     def observe_stage(*args, **kwargs):
@@ -52,7 +52,7 @@ def test_archive_name_absent_during_copy(tmp_path, monkeypatch):
         stage.write = observe_write
         return stage
 
-    monkeypatch.setattr(exporter_utils, "_open_export_stage", observe_stage)
+    monkeypatch.setattr(export_publication, "_open_export_stage", observe_stage)
     target = move_to_free_target(source, out, "name", ".zip")
     assert observed
     assert target.read_bytes() == b"complete synthetic archive"
@@ -216,7 +216,7 @@ def test_path_fallback_stages_exclusively(tmp_path, monkeypatch, without_dir_fd)
     out.mkdir()
     staged = out / ".kptncook-taken.tmp"
     staged.write_bytes(b"foreign file")
-    monkeypatch.setattr(exporter_utils.secrets, "token_hex", lambda n: "taken")
+    monkeypatch.setattr(export_publication.secrets, "token_hex", lambda n: "taken")
 
     with pytest.raises(FileExistsError):
         move_to_free_target(source, out, "name", ".zip")
@@ -280,7 +280,7 @@ def test_path_fallback_reports_directory_sync_failure(
         synced.append(directory)
         raise OSError(errno.EIO, "synthetic directory sync error")
 
-    monkeypatch.setattr(exporter_utils, "fsync_directory", fail_sync)
+    monkeypatch.setattr(export_publication, "fsync_directory", fail_sync)
 
     with pytest.raises(ExportPublicationUncertain, match="durability is uncertain"):
         move_to_free_target(source, out, "name", ".zip")
@@ -395,7 +395,7 @@ def test_short_sibling_copy_preserves_existing_note(tmp_path, monkeypatch, with_
     out.mkdir()
     existing = out / "name.md"
     existing.write_bytes(b"previous note")
-    open_stage = exporter_utils._open_export_stage
+    open_stage = export_publication._open_export_stage
 
     def short_stage(*args, **kwargs):
         stage = open_stage(*args, **kwargs)
@@ -403,7 +403,7 @@ def test_short_sibling_copy_preserves_existing_note(tmp_path, monkeypatch, with_
         stage.write = lambda data: write(data[:-1])
         return stage
 
-    monkeypatch.setattr(exporter_utils, "_open_export_stage", short_stage)
+    monkeypatch.setattr(export_publication, "_open_export_stage", short_stage)
     budget = ExportBudget() if with_budget else None
     with pytest.raises(UserFacingError, match="Incomplete export staging copy"):
         move_to_free_target(source, out, "name", ".md", "id1", budget=budget)
@@ -816,7 +816,7 @@ def test_markdown_reconciles_ambiguous_hard_link(minimal, monkeypatch, outcome):
     image_bytes = b"\xff\xd8\xffsynthetic"
     out = get_settings().root / "export_md"
     note = out / "Minimal Recipe.md"
-    link, stat_entry, sync = os.link, os.stat, exporter_utils.fsync_directory
+    link, stat_entry, sync = os.link, os.stat, export_publication.fsync_directory
     synced = []
 
     def lose_link_reply(source, target, **kwargs):
@@ -844,7 +844,7 @@ def test_markdown_reconciles_ambiguous_hard_link(minimal, monkeypatch, outcome):
         sync(directory)
 
     monkeypatch.setattr(os, "link", lose_link_reply)
-    monkeypatch.setattr(exporter_utils, "fsync_directory", record_sync)
+    monkeypatch.setattr(export_publication, "fsync_directory", record_sync)
     monkeypatch.setattr(
         "kptncook.markdown_exporter.download_image",
         lambda *a, **kw: image_bytes,

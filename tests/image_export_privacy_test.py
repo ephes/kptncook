@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from kptncook.config import get_settings
-from kptncook.exporter_utils import BatchExportError
+from kptncook.export_publication import BatchExportError
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.models import Image, Recipe
 

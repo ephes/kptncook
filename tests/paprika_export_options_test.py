@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 
 from kptncook import paprika_history
 from kptncook.config import get_settings
-from kptncook.exporter_utils import BatchExportError
+from kptncook.export_publication import BatchExportError
 from kptncook.http_errors import UserFacingError
 from kptncook.models import Recipe
 from kptncook.paprika import PaprikaExporter

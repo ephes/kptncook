@@ -1,11 +1,11 @@
 import pytest
 
-from kptncook import exporter_utils
+from kptncook import export_publication
+from kptncook.export_publication import move_to_free_target
 from kptncook.exporter_utils import (
     expand_timer_placeholders,
     format_timer,
     get_step_text,
-    move_to_free_target,
 )
 from kptncook.models import Image, LocalizedString, RecipeStep, StepTimer
 
@@ -128,14 +128,14 @@ def test_move_to_free_target_removes_own_partial_target_on_copy_error(tmp_path, 
     existing.write_bytes(b"old")
     source = tmp_path / "src.bin"
     source.write_bytes(b"new")
-    open_stage = exporter_utils._open_export_stage
+    open_stage = export_publication._open_export_stage
 
     def failing_stage(*args, **kwargs):
         stage = open_stage(*args, **kwargs)
         stage.write = mocker.Mock(side_effect=OSError("disk full"))
         return stage
 
-    mocker.patch.object(exporter_utils, "_open_export_stage", failing_stage)
+    mocker.patch.object(export_publication, "_open_export_stage", failing_stage)
 
     with pytest.raises(OSError, match="disk full"):
         move_to_free_target(source, tmp_path, "name", ".zip", "id1")
