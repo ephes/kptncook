@@ -417,6 +417,9 @@ def _mealie_sync_lock() -> Iterator[list[str]]:
     url = httpx.URL(str(get_settings().mealie_url))
     target = f"{url.scheme}://{url.host}:{url.port or (443 if url.scheme == 'https' else 80)}{url.path.rstrip('/')}"
     lock_path = SYNC_LOCK_DIR / (hashlib.sha256(target.encode()).hexdigest() + ".lock")
+    # Windows has no POSIX permission bits: Python reports 0666 for every
+    # writable file there, whatever its real access rights are.
+    forbidden_mode = 0 if os.name == "nt" else 0o077
     try:
         lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError as exc:
@@ -435,7 +438,7 @@ def _mealie_sync_lock() -> Iterator[list[str]]:
             if (
                 not stat.S_ISREG(opened.st_mode)
                 or opened.st_nlink != 1
-                or opened.st_mode & 0o077
+                or opened.st_mode & forbidden_mode
                 or (hasattr(os, "geteuid") and opened.st_uid != os.geteuid())
             ):
                 raise OSError("Unsafe Mealie sync lock")
@@ -471,7 +474,7 @@ def _mealie_sync_lock() -> Iterator[list[str]]:
                 not stat.S_ISREG(named.st_mode)
                 or named.st_nlink != 1
                 or current.st_nlink != 1
-                or current.st_mode & 0o077
+                or current.st_mode & forbidden_mode
                 or (current.st_dev, current.st_ino) != (named.st_dev, named.st_ino)
             ):
                 raise OSError("Mealie sync lock changed")

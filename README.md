@@ -383,6 +383,8 @@ independent of `KPTNCOOK_HOME`, under `~/.cache/kptncook/sync-locks/`. Keep thes
 stable files while syncs may be running. Lock admission refuses symlinks,
 special files (including FIFOs), hardlinks, nonprivate permissions and files
 owned by another user, and verifies the named inode again after acquisition.
+On Windows, which has no POSIX permissions or owner IDs, the permission and owner
+checks do not apply.
 It never repairs or replaces an unsafe lock file. An uncooperative process
 replacing lock names after admission is outside this advisory lock contract. A competing sync waits for the current
 owner to finish for at most 30 seconds, then reports that sync is busy. Retry after

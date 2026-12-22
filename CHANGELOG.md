@@ -5,6 +5,8 @@ Unreleased
 - `save-todays-recipes` and `sync` always fetch today's recipes. Before, they
   silently skipped the fetch when any recipe, such as a favorite, had already
   been saved on the same day. They also print how many recipes were saved.
+- `sync-with-mealie` and `sync` no longer refuse their own lock file on Windows,
+  which reports no POSIX permissions. The other lock file checks still apply.
 
 0.0.44 - 2026-12-15
 ===================

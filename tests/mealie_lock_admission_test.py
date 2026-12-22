@@ -2,6 +2,7 @@
 
 import multiprocessing
 import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,8 @@ def try_lock(directory, results):
 
 @pytest.mark.parametrize("kind", ["fifo", "symlink", "hardlink", "public"])
 def test_unsafe_lock_name_refused_promptly(tmp_path, monkeypatch, kind):
+    if os.name == "nt" and kind in ("fifo", "public"):
+        pytest.skip("Windows has neither FIFOs nor POSIX permissions")
     directory = tmp_path / "locks"
     monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", directory)
     with workflows._mealie_sync_lock():
@@ -57,6 +60,46 @@ def test_unsafe_lock_name_refused_promptly(tmp_path, monkeypatch, kind):
             process.join(5)
         results.close()
         results.join_thread()
+
+
+class _ReportedOs:
+    """``os`` as seen by the workflow, with a chosen platform and file mode."""
+
+    def __init__(self, name, mode):
+        self.name = name
+        self._mode = mode
+
+    def __getattr__(self, attribute):
+        return getattr(os, attribute)
+
+    def fstat(self, fd):
+        info = list(os.fstat(fd))
+        info[stat.ST_MODE] = self._mode
+        return os.stat_result(info)
+
+
+@pytest.mark.parametrize(
+    ("platform", "mode", "admitted"),
+    [
+        # Windows has no POSIX permissions: every writable file reports 0666.
+        ("nt", stat.S_IFREG | 0o666, True),
+        ("nt", stat.S_IFIFO | 0o666, False),
+        ("posix", stat.S_IFREG | 0o666, False),
+    ],
+)
+def test_permission_bits_are_only_checked_on_posix(
+    tmp_path, monkeypatch, platform, mode, admitted
+):
+    monkeypatch.setattr(workflows, "SYNC_LOCK_DIR", tmp_path / "locks")
+    monkeypatch.setattr(workflows, "os", _ReportedOs(platform, mode))
+    if admitted:
+        with workflows._mealie_sync_lock() as warnings:
+            assert warnings == []
+        assert warnings == []
+    else:
+        with pytest.raises(workflows.UserFacingError, match="sync lock"):
+            with workflows._mealie_sync_lock():
+                pytest.fail("An unsafe lock file admitted sync")
 
 
 def test_replaced_name_refuses_and_closes_open_descriptor(tmp_path, monkeypatch):
