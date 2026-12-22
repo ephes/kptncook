@@ -37,7 +37,7 @@ contributors are welcome.
 # Installation
 
 ```shell
-$ uvx install kptncook
+$ uv tool install kptncook
 ```
 
 # Docker
