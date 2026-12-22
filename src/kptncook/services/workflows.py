@@ -49,6 +49,8 @@ from kptncook.services.discovery import (
 
 # ``X as X`` marks names that library callers import from this module.
 from kptncook.services.mealie_sync import (
+    SYNC_LOCK_DIR as SYNC_LOCK_DIR,
+    SYNC_LOCK_TIMEOUT_SECONDS as SYNC_LOCK_TIMEOUT_SECONDS,
     MealieSyncFailure as MealieSyncFailure,
     MealieSyncProgress as MealieSyncProgress,
     SyncWithMealieResult as SyncWithMealieResult,

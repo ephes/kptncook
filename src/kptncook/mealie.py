@@ -51,6 +51,9 @@ from .mealie_models import (
     UnitFoodBase as UnitFoodBase,
 )
 from .mealie_organizers import (
+    FOODS,
+    TAGS,
+    UNITS,
     MealieOrganizerAmbiguityError as MealieOrganizerAmbiguityError,
     MealieOrganizerCreateError,
     MealieOrganizers,
@@ -66,6 +69,9 @@ from .mealie_step_images import (
 from .models import Image
 
 logger = logging.getLogger(__name__)
+
+# Kept for library callers.
+ORGANIZER_LABELS = {kind.endpoint: kind.label for kind in (UNITS, FOODS, TAGS)}
 
 MAX_INVENTORY_PAGES = 1000
 MAX_INVENTORY_ITEMS = 50_000

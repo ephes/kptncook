@@ -9,6 +9,13 @@ from unidecode import unidecode
 
 # ``X as X`` marks names that library callers import from this module.
 from kptncook.export_publication import (
+    MAX_ARCHIVE_ASSET_BYTES as MAX_ARCHIVE_ASSET_BYTES,
+    MAX_ARCHIVE_OUTPUT_BYTES as MAX_ARCHIVE_OUTPUT_BYTES,
+    MAX_EXPORT_FILENAME_BYTES as MAX_EXPORT_FILENAME_BYTES,
+    MAX_RANDOM_EXPORT_ATTEMPTS as MAX_RANDOM_EXPORT_ATTEMPTS,
+    MAX_RECIPE_ASSET_BYTES as MAX_RECIPE_ASSET_BYTES,
+    MAX_RECIPE_OUTPUT_BYTES as MAX_RECIPE_OUTPUT_BYTES,
+    MAX_SEQUENTIAL_EXPORT_ATTEMPTS as MAX_SEQUENTIAL_EXPORT_ATTEMPTS,
     BatchExportError as BatchExportError,
     BudgetedWriter as BudgetedWriter,
     ExportBudget as ExportBudget,
@@ -32,6 +39,7 @@ from kptncook.models import (
     localized_fallback,
     scale_quantity,
 )
+from kptncook.recipe_admission import MAX_RECIPES as MAX_RECIPES
 
 TIMER_PLACEHOLDER = "<timer>"
 TIMER_PLACEHOLDER_PATTERN = re.compile(
