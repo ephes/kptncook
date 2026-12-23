@@ -45,6 +45,11 @@ Unreleased
   units if it does not have them yet; recipes that were already imported do not
   change.
 
+### Documentation
+- The README says that there is no export of all KptnCook recipes and shows how
+  to get chosen recipes into Tandoor through favorites or share links (asked in
+  #96).
+
 0.0.44 - 2026-12-15
 ===================
 

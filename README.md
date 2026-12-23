@@ -302,6 +302,27 @@ $ kptncook ingredients-popular
 $ kptncook recipes-with-ingredients --ingredient-id 123,456 --save
 ```
 
+### Can I export all KptnCook recipes?
+
+No. `discovery-list` and `onboarding` return only part of the recipes you see in
+the app, and there is deliberately no command that downloads the whole catalog.
+To get the recipes you care about into Tandoor, mark them as favorites in the
+app, then back them up and export them:
+
+```shell
+$ kptncook backup-favorites
+$ kptncook export-recipes-to-tandoor
+```
+
+- `backup-favorites` needs a KptnCook account and `KPTNCOOK_ACCESS_TOKEN`; run
+  `kptncook kptncook-access-token` once to set it.
+- To add a single recipe without marking it as a favorite, pass its share link
+  from the app: `kptncook search-by-id "<share link>"`.
+- `discovery-list`, `onboarding`, `dailies` and `recipes-with-ingredients` only
+  print recipes unless you add `--save`. Exports contain only saved recipes.
+
+The same steps work for the Paprika and Markdown exports.
+
 ### Mealie sync
 
 `sync-with-mealie` (and `sync`) creates every locally saved recipe that is not
