@@ -1,6 +1,10 @@
 Unreleased
 ==========
 
+### Features
+- The Dockerfile accepts a `KPTNCOOK_VERSION` build argument to install a
+  specific kptncook version. Without it, the latest release is installed.
+
 ### Fixes
 - `save-todays-recipes` and `sync` always fetch today's recipes. Before, they
   silently skipped the fetch when any recipe, such as a favorite, had already
