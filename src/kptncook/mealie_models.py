@@ -77,7 +77,7 @@ class RecipeSummary(MealieModel):
     slug: str = ""
     image: Any | None = None
     recipe_yield: str | None = None
-    # Mealie 2+ scales ingredient amounts from this number, not from recipe_yield.
+    # Mealie 2.3+ scales ingredient amounts from this number, not from recipe_yield.
     recipe_servings: float | None = None
 
     total_time: str | None = None

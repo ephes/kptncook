@@ -600,7 +600,8 @@ Exact/zero, max-only and ranged timers are retained without
 mutating source lists. Invalid numeric recipes are reported through the existing
 invalid-stored-entry warnings and excluded from export/import.
 Tandoor and Markdown use numeric `servings`,
-Paprika uses a decimal string, and Mealie uses the string `<count> Portionen`.
+Paprika uses a decimal string, and Mealie uses the string `<count> Portionen`
+plus the numeric `recipeServings` it scales the quantities from.
 The Markdown `link` and Tandoor `source_url` use the recipe UID, falling back
 to the OID if the UID is missing or empty. Each exporter percent-encodes the
 ID as one URL path segment, so an ID such as `AB12#CD` appears as `AB12%23CD`.

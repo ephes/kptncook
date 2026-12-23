@@ -7,8 +7,8 @@ Unreleased
 
 ### Fixes
 - Mealie imports set the number of servings the ingredient quantities are
-  scaled to. Mealie 2 and later scale recipes from that number and showed the
-  recipes as one serving, so the quantities looked doubled. Recipes that were
+  scaled to. Mealie 2.3 and later scale recipes from that number and showed the
+  recipes as one serving, so the quantities looked too large. Recipes that were
   already imported do not change.
 - `save-todays-recipes` and `sync` always fetch today's recipes. Before, they
   silently skipped the fetch when any recipe, such as a favorite, had already

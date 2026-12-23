@@ -201,7 +201,7 @@ def test_archive_states_missing_quantity_as_zero(minimal):
 
 @pytest.mark.parametrize("portions", [None, 12])
 def test_archive_states_the_servings_the_quantities_are_scaled_to(minimal, portions):
-    # Mealie 2+ scales from the numeric servings; without them it assumes one.
+    # Mealie 2.3+ scales from the numeric servings; without them it assumes one.
     minimal["ingredients"] = [
         {
             "quantity": 2.0,
