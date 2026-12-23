@@ -199,6 +199,43 @@ def test_archive_states_missing_quantity_as_zero(minimal):
     assert quantities == [0, 0, 4.0]
 
 
+@pytest.mark.parametrize("portions", [None, 12])
+def test_archive_states_the_servings_the_quantities_are_scaled_to(minimal, portions):
+    # Mealie 2+ scales from the numeric servings; without them it assumes one.
+    minimal["ingredients"] = [
+        {
+            "quantity": 2.0,
+            "measure": "g",
+            "ingredient": {
+                "typ": "regular",
+                "localizedTitle": {"de": "Salz"},
+                "numberTitle": {"de": "Salz"},
+                "category": "spices",
+            },
+        }
+    ]
+    minimal["fixedPortionCount"] = portions
+    expected = portions if portions is not None else 2
+    recipe = kptncook_to_mealie(KptnCookRecipe.model_validate(minimal), "synthetic")
+    archived = {}
+
+    def handle(request):
+        if request.url.path == "/api/app/about":
+            return httpx.Response(200, json={"version": "v3.33.0"})
+        archived.update(archive_payload(request))
+        return httpx.Response(500)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        client = MealieApiClient("http://mealie.local/api", client=http)
+        with pytest.raises(httpx.HTTPStatusError):
+            client._import_recipe_archive(recipe)
+
+    assert archived["recipe_servings"] == expected
+    assert archived["recipe_yield"] == f"{expected} Portionen"
+    assert archived["recipe_ingredient"][0]["quantity"] == 2.0 * expected
+    assert recipe.model_dump(by_alias=True)["recipeServings"] == expected
+
+
 def test_archive_tag_substitution_preserves_first_source_order_across_hash_seeds():
     script = (
         "import json; from mealie_archive_test import _capture_archive_tags; "

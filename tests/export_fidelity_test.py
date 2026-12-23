@@ -200,6 +200,7 @@ def test_exported_portions_scale_single_serving_quantities(
             kptncook_to_mealie(recipe, api_key="synthetic").model_dump_json()
         )
         assert payload["recipe_yield"] == f"{expected} Portionen"
+        assert payload["recipe_servings"] == expected
         assert payload["recipe_ingredient"][0]["quantity"] == amount
     elif kind == "markdown":
         [path] = MarkdownExporter().export([recipe])

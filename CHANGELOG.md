@@ -6,6 +6,10 @@ Unreleased
   specific kptncook version. Without it, the latest release is installed.
 
 ### Fixes
+- Mealie imports set the number of servings the ingredient quantities are
+  scaled to. Mealie 2 and later scale recipes from that number and showed the
+  recipes as one serving, so the quantities looked doubled. Recipes that were
+  already imported do not change.
 - `save-todays-recipes` and `sync` always fetch today's recipes. Before, they
   silently skipped the fetch when any recipe, such as a favorite, had already
   been saved on the same day. They also print how many recipes were saved.
