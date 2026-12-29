@@ -19,6 +19,7 @@ from kptncook.api import (
     RecipeIdentifier,
     RecipeIdentifierError,
     _collect_recipe_identifiers,
+    looks_like_oid,
     parse_id,
 )
 from kptncook.auth import InvalidTokenError
@@ -76,9 +77,15 @@ SHARE_RESOLUTION_SECONDS = 15.0
 
 @dataclass(frozen=True)
 class FavoritesBackupResult:
+    """``missing_ids`` are favorites that KptnCook did not return and that no
+    earlier run saved; ``unidentified_count`` counts favorites without a usable
+    recipe ID. The backup is complete when both are empty."""
+
     favorite_count: int
     saved_count: int
     cleanup_warning: str | None = None
+    missing_ids: list[str] = field(default_factory=list)
+    unidentified_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -328,6 +335,24 @@ def _require_access_token() -> None:
         )
 
 
+def _missing_favorite_ids(
+    identifiers: Sequence[RecipeIdentifier], recipes: Iterable[RecipeInDb]
+) -> list[str]:
+    """IDs that match neither the OID nor the UID of any of the recipes."""
+
+    def comparable(value: str) -> str:
+        # OIDs are hexadecimal, so only their case carries no meaning.
+        return value.lower() if looks_like_oid(value) else value
+
+    present: set[str] = set()
+    for recipe in recipes:
+        present.add(comparable(recipe.id))
+        uid = recipe.data.get("uid")
+        if isinstance(uid, str):
+            present.add(uid)
+    return [value for _, value in identifiers if comparable(value) not in present]
+
+
 def backup_kptncook_favorites() -> FavoritesBackupResult:
     _require_access_token()
     expected = list_repository_ids()
@@ -361,6 +386,10 @@ def backup_kptncook_favorites() -> FavoritesBackupResult:
         favorite_count=len(favorites),
         saved_count=saved_count,
         cleanup_warning=cleanup_warning,
+        missing_ids=_missing_favorite_ids(identifiers, [*expected.values(), *recipes]),
+        unidentified_count=sum(
+            not _collect_recipe_identifiers([favorite]) for favorite in favorites
+        ),
     )
 
 

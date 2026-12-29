@@ -174,6 +174,113 @@ def test_backup_favorites_resolve_http_error(monkeypatch, capsys):
     assert "resolving recipes" in out
 
 
+OID_A, OID_B, OID_C = "a" * 24, "b" * 24, "c" * 24
+
+
+def _favorite_recipe(oid, uid):
+    return {"_id": {"$oid": oid}, "uid": uid}
+
+
+def _run_favorites_backup(monkeypatch, tmp_path, *, favorites, found, stored=()):
+    """Run the command against a synthetic API; return its result and the store."""
+    repository = RecipeRepository(tmp_path)
+    for data in stored:
+        repository.add(RecipeInDb(date=date.today(), data=data))
+
+    def respond(request):
+        if request.url.path.endswith("/accounts/me/favorites"):
+            return httpx.Response(200, json={"favorites": favorites})
+        assert request.url.path.endswith("/recipes/search")
+        return httpx.Response(200, json=found)
+
+    monkeypatch.setattr(repository_service, "get_repository", lambda: repository)
+    monkeypatch.setattr(workflows, "_require_access_token", lambda: None)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http_client:
+        monkeypatch.setattr(
+            workflows,
+            "KptnCookClient",
+            lambda: cli_mod.KptnCookClient(
+                "https://example.test", "synthetic-key", client=http_client
+            ),
+        )
+        result = CliRunner(env={"COLUMNS": "120"}).invoke(app, ["backup-favorites"])
+    return result, set(repository.list_by_id())
+
+
+@pytest.mark.parametrize("extra", [[], [_favorite_recipe(OID_C, "ccccccc3")]])
+def test_backup_favorites_reports_favorites_missing_from_the_response(
+    monkeypatch, tmp_path, extra
+):
+    found = [_favorite_recipe(OID_A, "aaaaaaa1"), *extra]
+    result, stored = _run_favorites_backup(
+        monkeypatch,
+        tmp_path,
+        favorites=[{"identifier": OID_A}, {"identifier": OID_B}, {"uid": "ddddddd4"}],
+        found=found,
+    )
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "Found 3 favorites" in result.output
+    assert f"Saved {len(found)} recipes to local repository" in result.output
+    assert "Backup incomplete" in result.output
+    assert f"- {OID_B}\n- ddddddd4\n" in result.output
+    assert OID_A not in result.output
+    assert stored == {recipe["_id"]["$oid"] for recipe in found}
+
+
+def test_backup_favorites_reports_favorites_without_a_usable_id(monkeypatch, tmp_path):
+    result, stored = _run_favorites_backup(
+        monkeypatch,
+        tmp_path,
+        favorites=[{"identifier": OID_A}, {"title": "Synthetic"}],
+        found=[_favorite_recipe(OID_A, "aaaaaaa1")],
+    )
+
+    assert result.exit_code == 1
+    assert "Backup incomplete" in result.output
+    assert "- 1 without a usable recipe ID" in result.output
+    assert stored == {OID_A}
+
+
+def test_backup_favorites_accepts_every_favorite_in_any_order(monkeypatch, tmp_path):
+    """IDs match by OID or UID; repeated favorites are one recipe."""
+    result, stored = _run_favorites_backup(
+        monkeypatch,
+        tmp_path,
+        favorites=[
+            {"identifier": OID_A.upper()},
+            {"uid": "bbbbbbb2"},
+            {"identifier": OID_B},
+        ],
+        found=[
+            _favorite_recipe(OID_B, "bbbbbbb2"),
+            _favorite_recipe(OID_A, "aaaaaaa1"),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Backup incomplete" not in result.output
+    assert stored == {OID_A, OID_B}
+
+
+def test_backup_favorites_accepts_missing_favorites_saved_earlier(
+    monkeypatch, tmp_path
+):
+    """A recipe KptnCook no longer returns stays backed up from an earlier run."""
+    result, stored = _run_favorites_backup(
+        monkeypatch,
+        tmp_path,
+        favorites=[{"identifier": OID_A}, {"identifier": OID_B}],
+        found=[_favorite_recipe(OID_A, "aaaaaaa1")],
+        stored=[_favorite_recipe(OID_B, "bbbbbbb2")],
+    )
+
+    assert result.exit_code == 0
+    assert "Backup incomplete" not in result.output
+    assert stored == {OID_A, OID_B}
+
+
 @pytest.mark.parametrize("fetch_fails", [False, True])
 @pytest.mark.parametrize("log_sink_fails", [False, True])
 def test_search_by_id_preserves_outcome_when_close_fails(

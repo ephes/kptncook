@@ -214,6 +214,12 @@ admission policy.
 Repository library calls that log skipped rows still return the valid recipes
 if a logging handler fails to deliver a warning.
 
+`backup-favorites` saves every recipe KptnCook returns. If some favorites are
+neither in that response nor saved locally by an earlier run, the CLI prints
+"Backup incomplete" with their IDs and exits with status 1; so it does for
+favorites without a usable recipe ID. The received recipes stay saved. Library
+callers find the gaps in `missing_ids` and `unidentified_count` of the result.
+
 If closing the KptnCook client fails after `backup-favorites` saves, the CLI
 prints the completed counts and a short cleanup warning, then exits with status
 1. The backup remains saved and needs no replay. Library callers receive the

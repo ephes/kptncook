@@ -306,8 +306,18 @@ def backup_kptncook_favorites():
     result = _run_or_exit(backup_kptncook_favorites_workflow)
     rprint(f"Found {result.favorite_count} favorites")
     rprint(f"Saved {result.saved_count} recipes to local repository")
+    incomplete = bool(result.missing_ids or result.unidentified_count)
+    if incomplete:
+        rprint("[red]Backup incomplete. Missing favorites:[/red]")
+        for recipe_id in result.missing_ids:
+            print_literal(f"- {recipe_id}", style="red")
+        if result.unidentified_count:
+            rprint(
+                f"[red]- {result.unidentified_count} without a usable recipe ID[/red]"
+            )
     if result.cleanup_warning:
         print_literal(result.cleanup_warning, style="yellow")
+    if incomplete or result.cleanup_warning:
         raise typer.Exit(code=1)
 
 

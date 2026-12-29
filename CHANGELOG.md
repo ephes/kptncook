@@ -1,6 +1,12 @@
 Unreleased
 ==========
 
+### Fixes
+- `backup-favorites` lists favorites that KptnCook did not return and exits with
+  status 1. Before, it reported success even when recipes were missing. The
+  recipes it received are still saved, and a favorite saved by an earlier run
+  does not count as missing.
+
 0.0.45 - 2026-12-29
 ===================
 
