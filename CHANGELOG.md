@@ -103,6 +103,9 @@ Unreleased
 - Dependencies updated. kptncook now requires python-dotenv 1.2.3 or newer.
 
 ### Documentation
+- The README starts with the first steps: four commands that work without a
+  KptnCook account. Commands can be copied as they are, without a leading `$`, and
+  the full `.env` example works when pasted unchanged.
 - The README says that there is no export of all KptnCook recipes and shows how
   to get chosen recipes into Tandoor through favorites or share links (asked in
   #96).

@@ -36,22 +36,43 @@ contributors are welcome.
 
 # Installation
 
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
 ```shell
-$ uv tool install kptncook
+uv tool install kptncook
 ```
+
+If uv warns that its folder for installed tools is not on your `PATH`, run
+`uv tool update-shell` and open a new terminal.
+
+# First steps
+
+No KptnCook account is needed for these commands:
+
+```shell
+kptncook setup --no-fetch-access-token
+kptncook save-todays-recipes
+kptncook ls
+kptncook export-recipes-to-markdown
+```
+
+`setup` creates the configuration file `~/.kptncook/.env` with the default API
+key. The other commands save today's recipes, list them and write them as
+Markdown files to `~/.kptncook/export_md`. For your favorites or Mealie, add
+your account data as described under [Environment](#environment).
 
 # Docker
 
 Build the image from this repository:
 
 ```shell
-$ docker build -t kptncook .
+docker build -t kptncook .
 ```
 
 Or build it straight from GitHub without cloning:
 
 ```shell
-$ docker build -t kptncook "https://github.com/ephes/kptncook.git#main"
+docker build -t kptncook "https://github.com/ephes/kptncook.git#main"
 ```
 
 To install a specific kptncook version instead of the latest release, add
@@ -64,7 +85,7 @@ works the same on every run. For Mealie auth, set `MEALIE_API_TOKEN` or
 `MEALIE_USERNAME`/`MEALIE_PASSWORD`:
 
 ```shell
-$ docker run --rm -v ~/.kptncook:/data \
+docker run --rm -v ~/.kptncook:/data \
     -e KPTNCOOK_API_KEY=6q7QNKy-oIgk-IMuWisJ-jfN7s6 \
     -e MEALIE_URL=https://mealie.example.com/api \
     -e MEALIE_USERNAME=user \
@@ -75,15 +96,14 @@ $ docker run --rm -v ~/.kptncook:/data \
 Alternatively, set `MEALIE_API_TOKEN=...` instead of `MEALIE_USERNAME` and
 `MEALIE_PASSWORD`.
 
-To back up favorites, also set `KPTNCOOK_ACCESS_TOKEN`:
+To back up favorites, also set `KPTNCOOK_ACCESS_TOKEN` to your own token. The
+interactive commands at the end of this section fetch and save one; then leave
+out that line:
 
 ```shell
-$ docker run --rm -v ~/.kptncook:/data \
-    -e KPTNCOOK_API_KEY=... \
-    -e KPTNCOOK_ACCESS_TOKEN=... \
-    -e MEALIE_URL=https://mealie.example.com/api \
-    -e MEALIE_USERNAME=user \
-    -e MEALIE_PASSWORD=pass \
+docker run --rm -v ~/.kptncook:/data \
+    -e KPTNCOOK_API_KEY=6q7QNKy-oIgk-IMuWisJ-jfN7s6 \
+    -e KPTNCOOK_ACCESS_TOKEN=your-access-token \
     kptncook backup-favorites
 ```
 
@@ -91,8 +111,8 @@ The container's working directory is `/data` too, so Paprika and Tandoor exports
 end up in the mounted directory, here `~/.kptncook`:
 
 ```shell
-$ docker run --rm -v ~/.kptncook:/data \
-    -e KPTNCOOK_API_KEY=... \
+docker run --rm -v ~/.kptncook:/data \
+    -e KPTNCOOK_API_KEY=6q7QNKy-oIgk-IMuWisJ-jfN7s6 \
     kptncook export-recipes-to-paprika
 ```
 
@@ -116,7 +136,7 @@ your KptnCook account credentials, run it with an interactive TTY (`-it`). The
 mounted volume persists it across runs:
 
 ```shell
-$ docker run --rm -it -v ~/.kptncook:/data kptncook setup
+docker run --rm -it -v ~/.kptncook:/data kptncook setup
 ```
 
 To fetch only the access token after the API key is already configured, use
@@ -127,7 +147,10 @@ To fetch only the access token after the API key is already configured, use
 ## help
 
 ```shell
-$ kptncook --help
+kptncook --help
+```
+
+```text
 Usage: kptncook [OPTIONS] COMMAND [ARGS]...
 
 Options:
@@ -296,21 +319,24 @@ timeout rules. Transport diagnostics do not include the share URL or secrets.
 
 ## Quick examples
 
-Short snippets for the new discovery/dailies/onboarding/ingredient commands
-(see the detailed sections below for flag descriptions):
+Short snippets for the discovery/dailies/onboarding/ingredient commands
+(see the detailed sections below for flag descriptions). Replace the list ids
+with ones from `discovery-screen` and the ingredient ids with ones from
+`ingredients-popular`. The last two commands need an
+[access token](#environment):
 
 ```shell
-$ kptncook discovery-screen
-$ kptncook discovery-screen --no-quick-search
-$ kptncook discovery-list --list-type latest
-$ kptncook discovery-list --list-type recommended
-$ kptncook discovery-list --list-type curated --list-id 12345
-$ kptncook discovery-list --list-type automated --list-id 67890
-$ kptncook dailies --recipe-filter veggie --save
-$ kptncook onboarding --tag rt:diet_vegetarian
-$ kptncook onboarding --tag "low-carb,high-protein" --save
-$ kptncook ingredients-popular
-$ kptncook recipes-with-ingredients --ingredient-id 123,456 --save
+kptncook discovery-screen
+kptncook discovery-screen --no-quick-search
+kptncook discovery-list --list-type latest
+kptncook discovery-list --list-type recommended
+kptncook discovery-list --list-type curated --list-id 12345
+kptncook discovery-list --list-type automated --list-id 67890
+kptncook dailies --recipe-filter veggie --save
+kptncook onboarding --tag rt:diet_vegetarian
+kptncook onboarding --tag "low-carb,high-protein" --save
+kptncook ingredients-popular
+kptncook recipes-with-ingredients --ingredient-id 123,456 --save
 ```
 
 ### Can I export all KptnCook recipes?
@@ -321,8 +347,8 @@ To get the recipes you care about into Tandoor, mark them as favorites in the
 app, then back them up and export them:
 
 ```shell
-$ kptncook backup-favorites
-$ kptncook export-recipes-to-tandoor
+kptncook backup-favorites
+kptncook export-recipes-to-tandoor
 ```
 
 - `backup-favorites` needs a KptnCook account and `KPTNCOOK_ACCESS_TOKEN`; run
@@ -1012,10 +1038,12 @@ order across indexes followed by explicit OIDs. Repeated IDs do not change
 missing-ID or invalid-index reporting.
 
 ```shell
-$ kptncook delete-recipes 0 2
-$ kptncook delete-recipes --oid 635a68635100007500061cd7 --oid 635a68635100007500061cd8
-$ kptncook delete-recipes 0 --force
+kptncook delete-recipes 0 2
+kptncook delete-recipes --oid 635a68635100007500061cd7 --oid 635a68635100007500061cd8
 ```
+
+The command shows the recipes and asks before deleting. `--force` skips the
+question, for example `kptncook delete-recipes 0 --force`.
 
 Python callers can omit optional CLI arguments. Calling `delete_recipes([0], [])`
 prompts for confirmation unless the caller passes `force=True`.
@@ -1051,9 +1079,9 @@ By default, no subscription status is sent. `--not-subscribed` sends
 exporter uses. There is no option to claim a subscription.
 
 ```shell
-$ kptncook dailies
-$ kptncook dailies --zone +02:00 --recipe-filter veggie --save
-$ kptncook dailies --not-subscribed --save
+kptncook dailies
+kptncook dailies --zone +02:00 --recipe-filter veggie --save
+kptncook dailies --not-subscribed --save
 ```
 
 ## Discovery
@@ -1090,13 +1118,12 @@ If `discovery-screen` receives unreadable JSON, including duplicate object
 members, it exits with status 1 and a short error without rendering any entries.
 
 ```shell
-$ kptncook discovery-screen
-$ kptncook discovery-screen --no-quick-search
-$ kptncook discovery-list --list-type recommended
-$ kptncook discovery-list --list-type latest
-# list ids for curated/automated lists come from discovery-screen output
-$ kptncook discovery-list -t curated -i 12345 --save
-$ kptncook discovery-list --list-type automated --list-id 67890
+kptncook discovery-screen
+kptncook discovery-screen --no-quick-search
+kptncook discovery-list --list-type recommended
+kptncook discovery-list --list-type latest
+kptncook discovery-list -t curated -i 12345 --save
+kptncook discovery-list --list-type automated --list-id 67890
 ```
 
 ## Ingredients
@@ -1118,9 +1145,9 @@ Add `--save` to `recipes-with-ingredients` to store matched recipes locally.
 Recipes are resolved to full recipe payloads before printing or saving.
 
 ```shell
-$ kptncook ingredients-popular
-$ kptncook recipes-with-ingredients -i 123 -i 456 --save
-$ kptncook recipes-with-ingredients --ingredient-id 123,456
+kptncook ingredients-popular
+kptncook recipes-with-ingredients -i 123 -i 456 --save
+kptncook recipes-with-ingredients --ingredient-id 123,456
 ```
 
 ## Onboarding recipes
@@ -1131,27 +1158,25 @@ comma-separated lists. Tags are KptnCook tag slugs (for example
 printing or saving.
 
 ```shell
-$ kptncook onboarding --tag rt:diet_vegetarian
-$ kptncook onboarding --tag "low-carb,high-protein" --save
+kptncook onboarding --tag rt:diet_vegetarian
+kptncook onboarding --tag "low-carb,high-protein" --save
 ```
 
 ## Environment
 
-First, create the configuration directory and `.env` file:
+Create the configuration file `~/.kptncook/.env` with the setup helper. It fills in
+the default API key:
 
 ```shell
-$ mkdir -p ~/.kptncook
-$ touch ~/.kptncook/.env
+kptncook setup --no-fetch-access-token
 ```
 
-Alternatively, you can run the setup helper to create the `.env` file, prefill the
-default API key, and optionally fetch an access token. It is available both as a
-`kptncook` subcommand and as a standalone command:
+With a KptnCook account, leave out the option: setup then also asks for your email
+address and password and saves an access token, which favorites and ingredient
+searches need. Setup is also installed as the separate command `kptncook-setup`.
 
 ```shell
-$ kptncook setup
-# or, equivalently:
-$ kptncook-setup
+kptncook setup
 ```
 
 The `.env` is written to `$KPTNCOOK_HOME/.env` when `KPTNCOOK_HOME` is set,
@@ -1205,7 +1230,7 @@ cache clear, an in-flight load retries if the cache is still empty. A
 is empty. Overrides on the lazy `settings` proxy carry over to the current
 cached instance.
 
-Then set environment variables in the `~/.kptncook/.env` file (or directly in your shell). You'll need to set at least the `KPTNCOOK_API_KEY` variable. If you want to sync the recipes with mealie, set `MEALIE_API_TOKEN` or `MEALIE_USERNAME`/`MEALIE_PASSWORD`.
+Then set environment variables in the `~/.kptncook/.env` file (or directly in your shell). At least `KPTNCOOK_API_KEY` must be set; setup has already filled in the default key, `6q7QNKy-oIgk-IMuWisJ-jfN7s6`. If you want to sync the recipes with Mealie, set `MEALIE_URL` and either `MEALIE_API_TOKEN` or `MEALIE_USERNAME`/`MEALIE_PASSWORD`.
 
 When kptncook creates or updates `~/.kptncook/.env`, it applies owner-only read/write permissions (`0600`) where the platform supports it, because the file may contain access tokens, passwords, or trusted shell commands. Updates are written to an owner-only temporary file next to `.env`, synced and then moved into place. Failures before replacement leave the previous file intact.
 An incomplete write of the initial UTF-8 text stops the operation before any
@@ -1277,13 +1302,13 @@ You can retrieve KptnCook credentials from a password manager instead of typing 
 - `KPTNCOOK_PASSWORD_COMMAND`: Shell command to retrieve password
 
 Example for 1Password CLI:
-```shell
+```dotenv
 KPTNCOOK_USERNAME_COMMAND="op read op://Personal/KptnCook/username"
 KPTNCOOK_PASSWORD_COMMAND="op read op://Personal/KptnCook/password"
 ```
 
 Example for pass (password-store):
-```shell
+```dotenv
 KPTNCOOK_USERNAME_COMMAND="pass show kptncook/username"
 KPTNCOOK_PASSWORD_COMMAND="pass show kptncook/password"
 ```
@@ -1295,7 +1320,7 @@ These commands are executed through your local shell. Only configure commands yo
 To split ingredient lists by `ingredient.typ` (e.g., "regular" vs "basic") across
 all exporters, set the toggle below. You can also customize the section labels.
 
-```shell
+```dotenv
 KPTNCOOK_GROUP_INGREDIENTS_BY_TYP=true
 KPTNCOOK_INGREDIENT_GROUP_LABELS="regular:You need,basic:Pantry"
 ```
@@ -1327,31 +1352,37 @@ native Mealie ZIP import and Tandoor/Paprika/Markdown file exporters.
 
 ### Full Configuration Example
 
-```shell
+Only the API key is required. Remove the `#` in front of the settings you want to
+use and put in your own values. For Mealie, choose either the token or the user
+name and password: if both are set, the token is used.
+
+```dotenv
 KPTNCOOK_API_KEY=6q7QNKy-oIgk-IMuWisJ-jfN7s6
-KPTNCOOK_ACCESS_TOKEN=9353xxxx-xxxx-4fe1-xxxx-xxx4a173805  # replace with correct token
-MEALIE_URL=https://mealie.staging.django-cast.com/api
-# Mealie auth (choose one)
-MEALIE_API_TOKEN=mealie-api-token
-# or:
-MEALIE_USERNAME=jochen
-MEALIE_PASSWORD=password  # replace with correct password
 
-# Optional: Mealie inventory budget (positive, finite, at most 86400 seconds)
-MEALIE_INVENTORY_TIMEOUT_SECONDS=120
+# Favorites and ingredient searches; `kptncook kptncook-access-token` sets this
+# KPTNCOOK_ACCESS_TOKEN=your-access-token
 
-# Optional: API defaults
-KPTNCOOK_LANG=de
-KPTNCOOK_STORE=de
-KPTNCOOK_PREFERENCES=rt:diet_vegetarian,
+# Mealie
+# MEALIE_URL=https://mealie.example.com/api
+# MEALIE_API_TOKEN=your-mealie-api-token
+# MEALIE_USERNAME=user
+# MEALIE_PASSWORD=password
 
-# Optional: Password manager integration
-KPTNCOOK_USERNAME_COMMAND="op read op://Personal/KptnCook/username"
-KPTNCOOK_PASSWORD_COMMAND="op read op://Personal/KptnCook/password"
+# Mealie inventory budget in seconds (positive, finite, at most 86400)
+# MEALIE_INVENTORY_TIMEOUT_SECONDS=120
 
-# Optional: Ingredient grouping
-KPTNCOOK_GROUP_INGREDIENTS_BY_TYP=true
-KPTNCOOK_INGREDIENT_GROUP_LABELS="regular:You need,basic:Pantry"
+# API defaults
+# KPTNCOOK_LANG=de
+# KPTNCOOK_STORE=de
+# KPTNCOOK_PREFERENCES=rt:diet_vegetarian,
+
+# Password manager
+# KPTNCOOK_USERNAME_COMMAND="op read op://Personal/KptnCook/username"
+# KPTNCOOK_PASSWORD_COMMAND="op read op://Personal/KptnCook/password"
+
+# Ingredient grouping
+# KPTNCOOK_GROUP_INGREDIENTS_BY_TYP=true
+# KPTNCOOK_INGREDIENT_GROUP_LABELS="regular:You need,basic:Pantry"
 ```
 
 # Troubleshooting
@@ -1364,9 +1395,8 @@ This error occurs if you accidentally edited the `kptncook` executable file inst
 
 **Solution:**
 1. Restore the original `kptncook` executable (reinstall if needed)
-2. Create the configuration directory: `mkdir -p ~/.kptncook`
-3. Create the `.env` file: `touch ~/.kptncook/.env`
-4. Add your environment variables to `~/.kptncook/.env`
+2. Create the `.env` file: `kptncook setup --no-fetch-access-token`
+3. Add your environment variables to `~/.kptncook/.env`
 
 ### "Missing required configuration."
 
@@ -1383,13 +1413,20 @@ coding-agent assisted maintenance.
 
 ## Install Development Version
 
-- Checkout source repository
-- Install uv if not already installed
-- Install just if not already installed
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+[just](https://just.systems/man/en/packages.html), then check out the repository
+and install the development environment:
 
-Install the development environment:
 ```shell
-$ uv sync
+git clone https://github.com/ephes/kptncook.git
+cd kptncook
+uv sync
+```
+
+Run the checked-out version with `uv run`:
+
+```shell
+uv run kptncook --help
 ```
 
 uv chooses an interpreter that matches `requires-python` (3.10 or newer,
@@ -1405,30 +1442,30 @@ wheels for these versions, so no Rust toolchain is needed; a few small packages
 
 Install the git hooks:
 ```shell
-$ uv run prek install -f
+uv run prek install -f
 ```
 
 ## Quality Gates (Required)
 
 ```shell
-$ just check
+just check
 ```
 
 This runs `just lint`, `just typecheck`, and `just test` in sequence. You can
-also run each step individually:
+also run each step individually.
 
 The same three gates run in GitHub Actions when the workflow is started manually (`workflow_dispatch`).
 
 Update hook revisions:
 
 ```shell
-$ just update-hooks
+just update-hooks
 ```
 
-Target a single test:
+Target a test file or a single test in it (`tests/some_test.py::test_name`):
 
 ```shell
-$ just test-one tests/test_file.py::TestClass::test_case
+just test-one tests/cli_browsing_test.py
 ```
 
 ## Run Tests (Direct)
@@ -1436,7 +1473,7 @@ $ just test-one tests/test_file.py::TestClass::test_case
 Run tests using uv:
 
 ```shell
-$ uv run pytest
+uv run pytest
 ```
 
 CLI browsing and export contracts run without accounts, network services or
@@ -1456,16 +1493,20 @@ in the final imported archive. It does not validate a real Mealie release.
 `tests/mealie_integration_test.py` exercises real HTTP against an externally
 provisioned **disposable** Mealie instance. It is skipped by default and requires
 all three variables below; never point it at your personal or production server.
+Run `read` on its own first, paste the server's token and press Enter.
 The URL is the API base (including `/api`), and the token must permit recipe
 creation, inventory reads, media uploads, and deletion.
 
 ```shell
-$ export MEALIE_TEST_URL=http://127.0.0.1:19001/api
-$ read -rs MEALIE_TEST_TOKEN  # paste a disposable server token, then press Enter
-$ export MEALIE_TEST_TOKEN
-$ export MEALIE_TEST_DISPOSABLE=1
-$ uv run pytest -q tests/mealie_integration_test.py
-$ unset MEALIE_TEST_TOKEN MEALIE_TEST_URL MEALIE_TEST_DISPOSABLE
+read -rs MEALIE_TEST_TOKEN
+```
+
+```shell
+export MEALIE_TEST_URL=http://127.0.0.1:19001/api
+export MEALIE_TEST_TOKEN
+export MEALIE_TEST_DISPOSABLE=1
+uv run pytest -q tests/mealie_integration_test.py
+unset MEALIE_TEST_TOKEN MEALIE_TEST_URL MEALIE_TEST_DISPOSABLE
 ```
 
 Run the same tests separately against pinned
@@ -1475,7 +1516,7 @@ SQLite container on a localhost-only port (use another name/port for the other
 version):
 
 ```shell
-$ docker run -d --name kptncook-mealie-v1-test \
+docker run -d --name kptncook-mealie-v1-test \
     -p 127.0.0.1:19001:9000 \
     -e DB_ENGINE=sqlite -e ALLOW_SIGNUP=false \
     ghcr.io/mealie-recipes/mealie:v1.12.0
@@ -1505,9 +1546,8 @@ foods, and units may remain, so discard the whole instance after testing. Stop
 and remove every test container (including after a failed run):
 
 ```shell
-$ docker rm -f -v kptncook-mealie-v1-test
-# If provisioned:
-$ docker rm -f -v kptncook-mealie-v3-test
+docker rm -f -v kptncook-mealie-v1-test
+docker rm -f -v kptncook-mealie-v3-test
 ```
 
 ## Lines of Code
@@ -1516,11 +1556,11 @@ Show a Rich-formatted summary of lines by language, area (src, tests, scripts,
 tooling), and directory:
 
 ```shell
-$ just loc
+just loc
 ```
 
-During the `slopscope` pre-release phase, this uses a sibling `../slopscope`
-checkout. It uses `cloc` when available and falls back to Python physical-line
+This runs `slopscope` from PyPI; set `SLOPSCOPE_SPEC` to use another version or a
+local checkout. It uses `cloc` when available and falls back to Python physical-line
 counting when `cloc` is not installed. Compared to the previous project-local
 counter, totals no longer include that removed counter implementation itself;
 for example, the previous `cloc` total was 51 files and 6867 code lines, while
@@ -1532,7 +1572,7 @@ Use the helper commands below from a clean worktree:
 
 1. Prepare the release metadata:
    ```shell
-   $ just release-prepare <version>
+   just release-prepare <version>
    ```
    Preparation reads regular UTF-8 files only. Each source and each replacement
    may be at most 1 MiB. Preparation checks the input type and size and
@@ -1582,26 +1622,26 @@ Use the helper commands below from a clean worktree:
    package metadata, so no second version file needs updating.
 2. Run quality gates:
    ```shell
-   $ just check
+   just check
    ```
 3. Review the generated release notes if needed. Both the notes and draft
    helpers require a regular UTF-8 changelog of at most 1 MiB.
    ```shell
-   $ just release-notes <version>
+   just release-notes <version>
    ```
 4. Commit the release prep and create a tag:
    ```shell
-   $ git commit -am "release: v<version>"
-   $ git tag -a v<version> -m "v<version>"
+   git commit -am "release: v<version>"
+   git tag -a v<version> -m "v<version>"
    ```
 5. Push commits and tags:
    ```shell
-   $ git push
-   $ git push --tags
+   git push
+   git push --tags
    ```
 6. Draft the GitHub release from the matching changelog section:
    ```shell
-   $ just release-draft <version>
+   just release-draft <version>
    ```
 7. Publish the GitHub release, then rebuild and publish the package as
    described in [Publish Packages](#publish-packages).
@@ -1612,9 +1652,9 @@ After running `just check`, rebuild the distributions for the new version and
 publish them to PyPI using uv:
 
 ```shell
-$ just clean-build
-$ uv build
-$ uv publish --token your_token
+just clean-build
+uv build
+uv publish --token your_token
 ```
 
 `uv publish` uploads whatever is in `dist/`, so skipping the rebuild re-uploads
