@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tandoor_archive import open_tandoor_export
 from kptncook import export_publication
 from kptncook.config import get_settings
 from kptncook.exporter_utils import (
@@ -337,7 +338,7 @@ def test_tandoor_exports_without_directory_relative_operations(
     filename = exporter.export_recipe(Recipe.model_validate(minimal))
 
     assert list(out.iterdir()) == [out / filename]
-    with zipfile.ZipFile(filename) as archive:
+    with open_tandoor_export(filename) as archive:
         assert archive.namelist() == ["recipe.json"]
     assert list(scratch_root.iterdir()) == []  # scratch removed the source
 

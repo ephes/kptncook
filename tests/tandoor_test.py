@@ -6,6 +6,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
+from tandoor_archive import open_tandoor_export
 from kptncook.cli import app
 from kptncook.services import workflows
 from kptncook.services.repository import RepositoryRecipesResult
@@ -35,7 +36,7 @@ def test_export_recipe_writes_zip_with_image(
 
     zip_path = tmp_path / filename
     assert zip_path.is_file()
-    with zipfile.ZipFile(zip_path) as zip_file:
+    with open_tandoor_export(zip_path) as zip_file:
         assert set(zip_file.namelist()) == {"recipe.json", "image.jpg"}
         payload = json.loads(zip_file.read("recipe.json").decode("utf-8"))
     assert payload["name"] == recipe.localized_title.de
@@ -83,7 +84,7 @@ def test_export_recipe_skips_missing_cover_image(
 
     zip_path = tmp_path / filename
     assert zip_path.is_file()
-    with zipfile.ZipFile(zip_path) as zip_file:
+    with open_tandoor_export(zip_path) as zip_file:
         assert "recipe.json" in zip_file.namelist()
         assert "image.jpg" not in zip_file.namelist()
 
@@ -102,7 +103,7 @@ def test_export_recipe_skips_when_no_cover_image(
 
     zip_path = tmp_path / filename
     assert zip_path.is_file()
-    with zipfile.ZipFile(zip_path) as zip_file:
+    with open_tandoor_export(zip_path) as zip_file:
         assert "recipe.json" in zip_file.namelist()
         assert "image.jpg" not in zip_file.namelist()
     httpx_get.assert_not_called()
@@ -113,13 +114,13 @@ def test_get_source_url_prefers_uid(full_recipe, minimal):
     exporter = TandoorExporter()
     with_uid = Recipe.model_validate(full_recipe)
     assert exporter.get_source_url(with_uid) == (
-        f"https://share.kptncook.com/{with_uid.uid}"
+        f"https://mobile.kptncook.com/recipe/pinterest/{with_uid.uid}"
     )
 
     without_uid = Recipe.model_validate(minimal)
     assert without_uid.uid is None
     assert exporter.get_source_url(without_uid) == (
-        f"https://share.kptncook.com/{without_uid.id.oid}"
+        f"https://mobile.kptncook.com/recipe/pinterest/{without_uid.id.oid}"
     )
 
 
@@ -164,7 +165,7 @@ def test_export_deduplicates_exact_keyword_names_in_first_seen_order(
 
     (filename,) = TandoorExporter().export([recipe])
 
-    with zipfile.ZipFile(tmp_path / filename) as archive:
+    with open_tandoor_export(tmp_path / filename) as archive:
         payload = json.loads(archive.read("recipe.json"))
     assert payload["keywords"] == [
         {"name": "kptncook"},
@@ -187,25 +188,115 @@ def test_get_recipe_payload_uses_tandoor_time_fields(minimal):
     assert "cook_time" not in payload
 
 
-def test_get_step_ingredients_skips_unnamed_ingredients(minimal, caplog):
-    exporter = TandoorExporter()
-    recipe_data = {
-        **minimal,
-        "steps": [
+def check_tandoor_accepts(payload):
+    """The rules of Tandoor's RecipeExportSerializer that an export can break.
+
+    Unknown keys are ignored there, so ingredients outside steps would be lost.
+    """
+    assert "ingredients" not in payload
+    assert 0 < len(payload["name"]) <= 128
+    assert len(payload["description"]) <= 512
+    assert payload["internal"] is True
+    for field in ("working_time", "waiting_time", "servings"):
+        assert type(payload[field]) is int
+    for step in payload["steps"]:
+        assert isinstance(step["instruction"], str)
+        for row in step["ingredients"]:
+            assert {"food", "unit", "amount"} <= row.keys()
+            assert isinstance(row["amount"], (int, float))
+            assert row["unit"] is None or row["unit"]["name"]
+            if not row.get("is_header"):
+                assert row["food"]["name"]
+
+
+@pytest.mark.parametrize("step_format", ["none", "old", "current"])
+@pytest.mark.parametrize("cooking_time", [None, 0, 25])
+def test_export_is_importable_with_each_ingredient_once(
+    minimal, tmp_path, monkeypatch, step_format, cooking_time
+):
+    monkeypatch.chdir(tmp_path)
+
+    def details(name):
+        return {
+            "typ": "regular",
+            "category": "synthetic",
+            "localizedTitle": {"de": name},
+        }
+
+    step_ingredient = {
+        "none": [],
+        "old": [{"quantity": 100, "unit": "g", "ingredient": details("Mehl")}],
+        # What the API sends today: plain strings without an "ingredient" object.
+        "current": [
             {
-                "title": {"de": "Alles parat?"},
-                "ingredients": [{"quantity": 1, "unit": "g"}],
-                "image": minimal["steps"][0]["image"],
+                "ingredientId": "synthetic",
+                "title": "Mehl",
+                "numberTitle": "Mehl",
+                "unit": {"quantity": 100, "measure": "g"},
             }
         ],
-    }
-    recipe = Recipe.model_validate(recipe_data)
+    }[step_format]
+    image = minimal["steps"][0]["image"]
+    recipe = Recipe.model_validate(
+        {
+            **minimal,
+            "cookingTime": cooking_time,
+            "imageList": [],
+            "ingredients": [
+                {"quantity": 100, "measure": "g", "ingredient": details("Mehl")},
+                {"quantity": 1, "measure": "", "ingredient": details("Ei")},
+                {"ingredient": details("Salz")},
+            ],
+            "steps": [
+                {"title": {"de": "Alles parat?"}, "ingredients": [], "image": image},
+                {
+                    "title": {"de": "Mehl abwiegen."},
+                    "ingredients": step_ingredient,
+                    "image": image,
+                },
+            ],
+        }
+    )
 
-    with caplog.at_level("DEBUG", logger="kptncook.tandoor"):
-        ingredients = exporter.get_step_ingredients(recipe.steps[0])
+    [filename] = TandoorExporter().export([recipe])
+    with open_tandoor_export(filename) as archive:
+        payload = json.loads(archive.read("recipe.json"))
 
-    assert ingredients == []
-    assert "without a resolvable food name" in caplog.text
+    check_tandoor_accepts(payload)
+    assert payload["waiting_time"] == (cooking_time or 0)
+    assert [step["order"] for step in payload["steps"]] == [0, 1]
+    rows = [row for step in payload["steps"] for row in step["ingredients"]]
+    assert [
+        (
+            row["food"]["name"],
+            row["amount"],
+            row["unit"] and row["unit"]["name"],
+            row["no_amount"],
+        )
+        for row in rows
+    ] == [
+        ("Mehl", 200, "g", False),
+        ("Ei", 2, None, False),
+        ("Salz", 0, None, True),
+    ]
+
+
+def test_export_of_api_fixture_is_importable(full_recipe):
+    recipe = Recipe.model_validate(full_recipe)
+
+    payload = TandoorExporter().get_recipe_payload(recipe)
+
+    check_tandoor_accepts(payload)
+    rows = [row for step in payload["steps"] for row in step["ingredients"]]
+    assert len(rows) == len(recipe.ingredients) > 0
+
+
+def test_export_keeps_ingredients_of_a_recipe_without_steps(full_recipe):
+    recipe = Recipe.model_validate({**full_recipe, "steps": []})
+
+    [step] = TandoorExporter().get_recipe_payload(recipe)["steps"]
+
+    assert len(step["ingredients"]) == len(recipe.ingredients)
 
 
 def test_get_recipe_payload_uses_empty_description_without_author_comment(minimal):
@@ -247,7 +338,7 @@ def test_export_expands_timer_placeholders(minimal, mocker, tmp_path, monkeypatc
 
     filename = exporter.export_recipe(recipe=recipe)
 
-    with zipfile.ZipFile(tmp_path / filename) as zip_file:
+    with open_tandoor_export(tmp_path / filename) as zip_file:
         payload = json.loads(zip_file.read("recipe.json").decode("utf-8"))
     instruction = payload["steps"][0]["instruction"]
     assert "15 Min." in instruction
@@ -276,7 +367,7 @@ def test_export_keeps_same_titled_recipes_apart(minimal, tmp_path, monkeypatch):
     ]
     sources = []
     for filename in filenames:
-        with zipfile.ZipFile(tmp_path / filename) as zip_file:
+        with open_tandoor_export(tmp_path / filename) as zip_file:
             payload = json.loads(zip_file.read("recipe.json").decode("utf-8"))
         sources.append(payload["source_url"])
     assert len(set(sources)) == 2
@@ -306,7 +397,7 @@ def test_export_reports_published_zip_after_temp_cleanup_fault(
 
     assert filenames == ["Synthetic_Soup.zip", "Synthetic_Stew.zip"]
     for filename in filenames:
-        with zipfile.ZipFile(tmp_path / filename) as archive:
+        with open_tandoor_export(tmp_path / filename) as archive:
             assert json.loads(archive.read("recipe.json"))["name"].startswith(
                 "Synthetic "
             )
@@ -328,32 +419,6 @@ def test_export_does_not_clobber_existing_file(minimal, tmp_path, monkeypatch):
     assert second == "Synthetic_Soup-cccccccccccccccccccccccc-2.zip"
     assert zipfile.is_zipfile(tmp_path / first)
     assert zipfile.is_zipfile(tmp_path / second)
-
-
-def test_step_ingredient_amounts_scale_to_recipe_servings(minimal):
-    exporter = TandoorExporter()
-    recipe_data = {
-        **minimal,
-        "fixedPortionCount": 3,
-        "steps": [
-            {
-                "title": {"de": "Mehl abwiegen."},
-                "ingredients": [
-                    {
-                        "quantity": 40,
-                        "unit": "g",
-                        "ingredient": {"uncountableTitle": {"de": "Mehl"}},
-                    }
-                ],
-                "image": minimal["steps"][0]["image"],
-            }
-        ],
-    }
-    recipe = Recipe.model_validate(recipe_data)
-
-    [step] = exporter.get_recipe_payload(recipe)["steps"]
-
-    assert step["ingredients"][0]["amount"] == 120
 
 
 def test_batch_omits_unnamed_main_ingredients(minimal, tmp_path, monkeypatch, caplog):
@@ -384,15 +449,25 @@ def test_batch_omits_unnamed_main_ingredients(minimal, tmp_path, monkeypatch, ca
     )
 
     (filename,) = TandoorExporter().export([recipe])
-    with zipfile.ZipFile(filename) as archive:
+    with open_tandoor_export(filename) as archive:
         payload = json.loads(archive.read("recipe.json"))
 
-    assert payload["ingredients"] == [
-        {"note": "You need", "is_header": True, "no_amount": True, "amount": 0},
+    assert payload["steps"][0]["ingredients"] == [
         {
-            "amount": 2,
-            "unit": {"name": "g"},
+            "food": None,
+            "unit": None,
+            "amount": 0,
+            "note": "You need",
+            "is_header": True,
+            "no_amount": True,
+            "order": 0,
+        },
+        {
             "food": {"name": "Flour, sifted twice"},
+            "unit": {"name": "g"},
+            "amount": 2,
+            "no_amount": False,
+            "order": 1,
         },
     ]
     for row in (1, 3):
@@ -442,12 +517,12 @@ def test_local_export_without_cover(selected, minimal, tmp_path, monkeypatch, mo
     assert len(offline) == len(selection)
     expected = set()
     for name in with_images:
-        with zipfile.ZipFile(name) as archive:
+        with open_tandoor_export(name) as archive:
             assert archive.read("image.jpg") == b"cover"
             expected.add(archive.read("recipe.json"))
     for path in offline:
         assert path.name in result.output.replace("\n", "")
-        with zipfile.ZipFile(path) as archive:
+        with open_tandoor_export(path) as archive:
             assert archive.namelist() == ["recipe.json"]
             expected.remove(archive.read("recipe.json"))
     assert not expected

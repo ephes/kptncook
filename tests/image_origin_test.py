@@ -7,6 +7,7 @@ from zipfile import ZipFile
 import httpx
 import pytest
 
+from tandoor_archive import open_tandoor_export
 from kptncook import image_download
 from kptncook.config import SettingsError, clear_settings_cache, get_settings
 from kptncook.image_origin import (
@@ -251,7 +252,7 @@ def test_exports_keep_text_and_make_no_hostile_request(
         assert not payload["photo_data"]
     elif exporter == "tandoor":
         filename = TandoorExporter().export_recipe(recipe)
-        with ZipFile(filename) as archive:
+        with open_tandoor_export(filename) as archive:
             payload = json.loads(archive.read("recipe.json"))
             assert "image.jpg" not in archive.namelist()
         assert payload["steps"][0]["instruction"] == "Keep this step text"

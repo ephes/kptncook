@@ -10,6 +10,7 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
+from tandoor_archive import open_tandoor_export
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.mealie import kptncook_to_mealie
 from kptncook.models import Image, Recipe
@@ -73,7 +74,7 @@ def read_export(kind, result):
         with ZipFile(result.filename) as archive:
             return json.loads(gzip.decompress(archive.read(archive.namelist()[0])))
     if kind == "tandoor":
-        with ZipFile(result.filenames[0]) as archive:
+        with open_tandoor_export(result.filenames[0]) as archive:
             return json.loads(archive.read("recipe.json"))
     return yaml.safe_load(
         Path(result.filenames[0]).read_text(encoding="utf-8").split("---", 2)[1]
@@ -215,10 +216,10 @@ def test_exported_portions_scale_single_serving_quantities(
         assert payload["ingredients"] == f"{amount} g Flour\n"
     else:
         [filename] = TandoorExporter().export([recipe])
-        with ZipFile(filename) as archive:
+        with open_tandoor_export(filename) as archive:
             payload = json.loads(archive.read("recipe.json"))
         assert payload["servings"] == expected
-        assert payload["ingredients"][0]["amount"] == amount
+        assert payload["steps"][0]["ingredients"][0]["amount"] == amount
 
 
 @pytest.mark.parametrize(
@@ -242,14 +243,12 @@ def test_export_source_link_is_one_segment(
         [path] = MarkdownExporter().export([recipe])
         frontmatter = path.read_text(encoding="utf-8").split("---", 2)[1]
         link = yaml.safe_load(frontmatter)["link"]
-        prefix = "https://mobile.kptncook.com/recipe/pinterest/"
     else:
         [filename] = TandoorExporter().export([recipe])
-        with ZipFile(filename) as archive:
+        with open_tandoor_export(filename) as archive:
             link = json.loads(archive.read("recipe.json"))["source_url"]
-        prefix = "https://share.kptncook.com/"
 
-    assert link == prefix + segment
+    assert link == "https://mobile.kptncook.com/recipe/pinterest/" + segment
     url = urlsplit(link)
     assert url.query == url.fragment == ""
     assert unquote(url.path.rsplit("/", 1)[1]) == (uid or oid)

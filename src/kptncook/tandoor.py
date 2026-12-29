@@ -1,7 +1,10 @@
 """
 Export recipes to Tandoor.
 
-Tandoor expects a zip archive with a recipe.json file and an optional image.jpg.
+Tandoor's default importer opens the uploaded zip and reads every entry as a zip
+of its own that holds a recipe.json file and an optional image.jpg. recipe.json
+follows Tandoor's ``RecipeExportSerializer`` (checked in 1.5.34, 2.3.5, 2.7.12):
+ingredients exist only inside steps and need ``food``, ``unit`` and ``amount``.
 """
 
 import json
@@ -38,9 +41,6 @@ from kptncook.models import (
     Ingredient,
     localized_fallback,
     Recipe,
-    RecipeStep,
-    StepIngredient,
-    StepIngredientUnit,
     scale_quantity,
 )
 
@@ -77,7 +77,7 @@ class TandoorExporter:
         filename = self.get_export_filename(recipe=recipe)
         payload = self.get_recipe_payload(recipe=recipe)
         with staging_directory("Tandoor") as staging:
-            zip_path = staging / filename
+            recipe_zip = staging / "recipe"
             entries: list[tuple[str, ZipContent]] = [
                 (
                     "recipe.json",
@@ -88,7 +88,9 @@ class TandoorExporter:
                 image_bytes = self.get_cover_image_bytes(recipe=recipe, budget=budget)
                 if image_bytes is not None:
                     entries.append(("image.jpg", image_bytes))
-            write_zip(zip_path, entries, budget=budget)
+            write_zip(recipe_zip, entries, budget=budget)
+            zip_path = staging / filename
+            write_zip(zip_path, [("recipe.zip", recipe_zip)], budget=budget)
             target = move_to_free_target(
                 zip_path,
                 Path.cwd(),
@@ -159,14 +161,19 @@ class TandoorExporter:
             "servings": recipe.servings,
             "source_url": self.get_source_url(recipe=recipe),
             "working_time": recipe.preparation_time,
-            "waiting_time": recipe.cooking_time,
+            # Tandoor has no "unknown" and refuses a recipe with null here.
+            "waiting_time": recipe.cooking_time or 0,
+            # Otherwise Tandoor takes the recipe for a link to an external file.
+            "internal": True,
             "keywords": self.get_keywords(recipe=recipe),
             "steps": self.get_steps(recipe=recipe),
-            "ingredients": self.get_ingredients(recipe=recipe),
         }
 
     def get_source_url(self, recipe: Recipe) -> str:
-        return f"https://share.kptncook.com/{recipe_source_segment(recipe)}"
+        return (
+            "https://mobile.kptncook.com/recipe/pinterest/"
+            f"{recipe_source_segment(recipe)}"
+        )
 
     def get_keywords(self, recipe: Recipe) -> list[dict[str, str]]:
         names = ["kptncook", *(recipe.active_tags or [])]
@@ -175,68 +182,29 @@ class TandoorExporter:
         return [{"name": name} for name in dict.fromkeys(names)]
 
     def get_steps(self, recipe: Recipe) -> list[dict[str, Any]]:
-        steps = []
-        for step in recipe.steps:
-            steps.append(
-                {
-                    "instruction": get_step_text(
-                        step, language=get_settings().kptncook_lang, markup=True
-                    ),
-                    "ingredients": self.get_step_ingredients(
-                        step=step, servings=recipe.servings
-                    ),
-                }
-            )
+        """All ingredients go to the first step, usually "Alles parat?".
+
+        Tandoor adds up the ingredients of all steps for its overview and the
+        shopping list, so repeating KptnCook's amounts per step would double them.
+        """
+        steps: list[dict[str, Any]] = [
+            {
+                "instruction": get_step_text(
+                    step, language=get_settings().kptncook_lang, markup=True
+                ),
+                "ingredients": [],
+            }
+            for step in recipe.steps
+        ]
+        ingredients = self.get_ingredients(recipe=recipe)
+        if ingredients and not steps:
+            steps.append({"instruction": "", "ingredients": []})
+        if steps:
+            steps[0]["ingredients"] = ingredients
+        for collection in (steps, ingredients):
+            for order, item in enumerate(collection):
+                item["order"] = order
         return steps
-
-    def get_step_ingredients(
-        self, step: RecipeStep, servings: int = 1
-    ) -> list[dict[str, Any]]:
-        ingredients = []
-        for ingredient in step.ingredients or []:
-            payload = self.get_step_ingredient_payload(
-                ingredient=ingredient, servings=servings
-            )
-            if payload is not None:
-                ingredients.append(payload)
-        return ingredients
-
-    def get_step_ingredient_payload(
-        self, ingredient: StepIngredient | None, servings: int = 1
-    ) -> dict[str, Any] | None:
-        if ingredient is None:
-            return None
-        ingredient_name = self.get_step_ingredient_name(ingredient=ingredient)
-        if not ingredient_name:
-            logger.debug(
-                "Skipping Tandoor step ingredient without a resolvable food name."
-            )
-            return None
-        payload = {
-            "amount": scale_quantity(ingredient.quantity, servings),
-            "unit": self.get_step_unit_payload(unit=ingredient.unit),
-            "food": {"name": ingredient_name},
-        }
-        return {key: value for key, value in payload.items() if value is not None}
-
-    def get_step_ingredient_name(self, ingredient: StepIngredient) -> str | None:
-        return ingredient_name(ingredient.ingredient, get_settings().kptncook_lang)
-
-    def get_step_unit_payload(
-        self, unit: StepIngredientUnit | None
-    ) -> dict[str, str] | None:
-        if unit is None:
-            return None
-        for candidate in (
-            unit.name,
-            localized_fallback(
-                unit.localized_title, language=get_settings().kptncook_lang
-            ),
-            localized_fallback(unit.short_title, language=get_settings().kptncook_lang),
-        ):
-            if candidate:
-                return {"name": unit_name(candidate, get_settings().kptncook_lang)}
-        return None
 
     def get_ingredients(self, recipe: Recipe) -> list[dict[str, Any]]:
         ingredients = []
@@ -269,7 +237,14 @@ class TandoorExporter:
         return ingredients
 
     def get_group_header_payload(self, label: str) -> dict[str, Any]:
-        return {"note": label, "is_header": True, "no_amount": True, "amount": 0}
+        return {
+            "food": None,
+            "unit": None,
+            "amount": 0,
+            "note": label,
+            "is_header": True,
+            "no_amount": True,
+        }
 
     def get_ingredient_payload(
         self, ingredient: Ingredient, servings: int = 1
@@ -277,17 +252,18 @@ class TandoorExporter:
         ingredient_name = self.get_ingredient_name(ingredient=ingredient)
         if not ingredient_name:
             return None
-        payload = {
-            "amount": scale_quantity(ingredient.quantity, servings),
-            "unit": self.get_unit_payload(measure=ingredient.measure),
+        amount = scale_quantity(ingredient.quantity, servings)
+        return {
             "food": {"name": ingredient_name},
+            "unit": self.get_unit_payload(measure=ingredient.measure),
+            "amount": amount or 0,
+            "no_amount": not amount,
         }
-        return {key: value for key, value in payload.items() if value is not None}
 
     def get_ingredient_name(self, ingredient: Ingredient) -> str | None:
         return ingredient_name(ingredient.ingredient, get_settings().kptncook_lang)
 
     def get_unit_payload(self, measure: str | None) -> dict[str, str] | None:
-        if measure is None:
+        if not measure:
             return None
         return {"name": unit_name(measure, get_settings().kptncook_lang)}

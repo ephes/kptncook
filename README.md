@@ -593,7 +593,8 @@ supported, with the same six-decimal rounding across adapters.
 Whole-recipe preparation and cooking times are strict integer minutes from 0 to
 525600 (365 days); booleans, strings and fractional values are refused.
 Preparation time is required. Missing/null cooking time stays unknown; explicit
-zero stays zero in every exporter. Each step timer endpoint is optional and must
+zero stays zero in every exporter. Tandoor requires a number, so its waiting time
+is 0 in both cases. Each step timer endpoint is optional and must
 be a strict integer in the same 0 to 525600 minute range when present. The
 maximum must be at least the minimum when both are present.
 Exact/zero, max-only and ranged timers are retained without
@@ -677,8 +678,15 @@ the recipe id and then a counter are appended (`Title-<recipe id>.md`,
 retain distinct names. Command output lists the actual paths.
 
 Use `kptncook export-recipes-to-tandoor --no-images [ID]` to export from the
-local collection without downloading covers. Each ZIP contains only
-`recipe.json`. Omit the ID to export every locally saved recipe.
+local collection without downloading covers. Omit the ID to export every locally
+saved recipe.
+
+Each recipe becomes one ZIP file. To import them, choose the "Tandoor" (or
+"Default") importer in Tandoor, which accepts several files at once. The file
+contains a `recipe.zip`, as in Tandoor's own exports, with `recipe.json` and, if
+there is a cover, `image.jpg`. All ingredients are listed on the first step:
+Tandoor adds up the ingredients of all steps, so repeating KptnCook's amounts per
+step would double them in the shopping list.
 
 `kptncook export-recipes-to-paprika --per-recipe` writes one `.paprikarecipes`
 file per recipe instead of one combined archive, named like a single-recipe
@@ -1305,8 +1313,8 @@ Grouping does not change quantities: each real ingredient row is scaled exactly
 once to the exported serving count. Section headings are presentation metadata,
 never food or step-reference targets (Tandoor headers carry zero amount and
 `no_amount`). Mealie links a step's source ID to every matching real row, including
-duplicate IDs in different groups. Tandoor retains the step's explicit ingredient
-names and quantities; Paprika and Markdown retain instruction text. Tandoor
+duplicate IDs in different groups. Tandoor gets every ingredient once, on the first
+step; Paprika and Markdown retain instruction text. Tandoor
 omits main ingredients without a resolvable name and logs their recipe ID and
 one-based row number in the source ingredient list. Groups are shown when at
 least one ingredient remains. The offline

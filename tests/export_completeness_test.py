@@ -9,6 +9,7 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
+from tandoor_archive import open_tandoor_export
 from kptncook.export_publication import move_to_free_target
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.mealie import kptncook_to_mealie
@@ -92,7 +93,8 @@ def test_long_title_exports_remain_complete_and_do_not_clobber(
             frontmatter = path.read_text(encoding="utf-8").split("---", 2)[1]
             assert yaml.safe_load(frontmatter)["title"] == title
         else:
-            with ZipFile(path) as archive:
+            opener = open_tandoor_export if kind == "tandoor" else ZipFile
+            with opener(path) as archive:
                 assert archive.testzip() is None
                 if kind == "tandoor":
                     payload = json.loads(archive.read("recipe.json"))

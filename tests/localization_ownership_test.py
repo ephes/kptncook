@@ -141,16 +141,12 @@ def test_blank_recipe_title_falls_back_in_markdown(minimal, monkeypatch):
         ({"singular": {"de": None}, "de": "EL"}, "EL"),
     ],
 )
-def test_legacy_step_unit_uses_first_usable_variant(
-    minimal, monkeypatch, localized_unit, expected
-):
-    monkeypatch.setattr(settings, "kptncook_lang", "de")
+def test_legacy_step_unit_uses_first_usable_variant(minimal, localized_unit, expected):
     minimal["steps"][0]["ingredients"] = [
         {"ingredient": "Mehl", "unit": {"localizedTitle": localized_unit}}
     ]
-    recipe = Recipe.model_validate(minimal)
-    payload = TandoorExporter().get_recipe_payload(recipe)
-    assert payload["steps"][0]["ingredients"][0]["unit"] == {"name": expected}
+    [ingredient] = Recipe.model_validate(minimal).steps[0].ingredients
+    assert localized_fallback(ingredient.unit.localized_title, "de") == expected
 
 
 def test_model_localization_does_not_load_configuration(monkeypatch):

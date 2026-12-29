@@ -6,6 +6,12 @@ Unreleased
   specific kptncook version. Without it, the latest release is installed.
 
 ### Fixes
+- `export-recipes-to-tandoor` writes files in the layout Tandoor's importer reads.
+  Before, Tandoor could not read them: the recipe was not packed the way it
+  expects, required fields were missing, and the ingredients were in a place it
+  ignores. All ingredients are now on the first step, so the shopping list counts
+  them once. The source link opens the recipe again. Export recipes again to get
+  such files.
 - Mealie imports set the number of servings the ingredient quantities are
   scaled to. Mealie 2.3 and later scale recipes from that number and showed the
   recipes as one serving, so the quantities looked too large. Recipes that were

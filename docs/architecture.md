@@ -44,6 +44,7 @@ Left alone on purpose:
 - `release.py` is long but has one job. Its steps depend on each other's order,
   so spreading them over files would make them harder to follow.
 - `repositories.py` waits for a decision about the size limit and the storage
-  format, and `tandoor.py` for one about the archive layout.
+  format, and `tandoor.py` for one about a single file for all recipes instead of
+  one file per recipe.
 - The sync, the release and the store each open their lock file themselves. The
   checks look alike but differ in owner, mode and error texts.

@@ -8,6 +8,7 @@ import httpx
 import pytest
 import yaml
 
+from tandoor_archive import open_tandoor_export
 from mealie_organizer_lookup_test import FakeMealie
 from kptncook.config import settings
 from kptncook.markdown_exporter import MarkdownExporter
@@ -160,23 +161,20 @@ def test_grouped_reference_fidelity_across_archive_and_file_exports(
         ]
 
     [filename] = TandoorExporter().export([recipe])
-    with ZipFile(filename) as archive:
+    with open_tandoor_export(filename) as archive:
         tandoor = json.loads(archive.read("recipe.json"))
     assert tandoor["servings"] == servings
-    headers = [item for item in tandoor["ingredients"] if item.get("is_header")]
-    assert headers == [
-        {"note": label, "is_header": True, "no_amount": True, "amount": 0}
-        for label in labels
-    ]
-    real = [item for item in tandoor["ingredients"] if not item.get("is_header")]
+    # Every row once, on the first step: Tandoor adds up the steps.
+    first, second = tandoor["steps"]
+    assert second["ingredients"] == []
+    rows = first["ingredients"]
+    assert [item["order"] for item in rows] == list(range(len(rows)))
+    headers = [item for item in rows if item.get("is_header")]
+    assert [item["note"] for item in headers] == labels
+    real = [item for item in rows if not item.get("is_header")]
     assert [
         (item["food"]["name"], item["amount"], item["unit"]["name"]) for item in real
     ] == expected_rows
-    for step, indices in zip(tandoor["steps"], [[0, 1], [4, 3]], strict=True):
-        assert [
-            (item["food"]["name"], item["amount"], item["unit"]["name"])
-            for item in step["ingredients"]
-        ] == [expected[index] for index in indices]
 
     filename = PaprikaExporter().export([recipe])
     with ZipFile(filename) as archive:
