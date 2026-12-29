@@ -1,6 +1,5 @@
 """A mutation must back up the exact admitted primary generation."""
 
-import multiprocessing
 import os
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +12,7 @@ import pytest
 from kptncook.repositories import RecipeInDb, RecipeRepository, RepositoryError
 
 
-def replacement_attempt(base_dir, kind, operation, result):
+def replacement_attempt(peer, base_dir, kind, operation):
     repo = RecipeRepository(Path(base_dir))
     sentinel = repo.base_dir / "outside"
     sentinel.write_bytes(b"outside sentinel")
@@ -51,50 +50,33 @@ def replacement_attempt(base_dir, kind, operation, result):
     else:
         refused = False
     current = repo.path.lstat() if repo.path.exists() else None
-    result.put((refused, current == replacement_info, sentinel.read_bytes()))
+    return refused, current == replacement_info, sentinel.read_bytes()
 
 
 @pytest.mark.parametrize("operation", ["add", "add_list", "delete"])
 @pytest.mark.parametrize(
     "kind", ["symlink", "fifo", "directory", "generation", "inplace", "missing"]
 )
-def test_replaced_primary_never_publishes_backup_or_store(tmp_path, kind, operation):
+def test_replaced_primary_never_publishes_backup_or_store(
+    tmp_path, other_process, kind, operation
+):
     repo = RecipeRepository(tmp_path)
     repo.add(RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "old"}}))
     repo.backup_path.write_bytes(b"previous recovery")
-    context = multiprocessing.get_context("spawn")
-    result = context.Queue()
-    process = context.Process(
-        target=replacement_attempt, args=(str(tmp_path), kind, operation, result)
-    )
-    process.start()
-    process.join(5)
-    if process.is_alive():
-        process.terminate()
-        process.join(5)
-        pytest.fail("Backup source admission blocked on a substituted file")
-    assert process.exitcode == 0
-    assert result.get(timeout=2) == (True, True, b"outside sentinel")
+    # A substituted FIFO must not block, so the attempt runs where it can be killed.
+    attempt = other_process.run(replacement_attempt, str(tmp_path), kind, operation)
+    assert attempt == (True, True, b"outside sentinel")
     assert repo.backup_path.read_bytes() == b"previous recovery"
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
-def test_new_store_cannot_replace_a_concurrently_created_primary(tmp_path):
-    context = multiprocessing.get_context("spawn")
-    result = context.Queue()
+def test_new_store_cannot_replace_a_concurrently_created_primary(
+    tmp_path, other_process
+):
     repo = RecipeRepository(tmp_path)
     repo.backup_path.write_bytes(b"previous recovery")
-    process = context.Process(
-        target=replacement_attempt, args=(str(tmp_path), "generation", "add", result)
-    )
-    process.start()
-    process.join(5)
-    if process.is_alive():
-        process.terminate()
-        process.join(5)
-        pytest.fail("New-store mutation blocked")
-    assert process.exitcode == 0
-    assert result.get(timeout=2) == (True, True, b"outside sentinel")
+    attempt = other_process.run(replacement_attempt, str(tmp_path), "generation", "add")
+    assert attempt == (True, True, b"outside sentinel")
     assert repo.path.read_bytes() == b"[]"
     assert repo.backup_path.read_bytes() == b"previous recovery"
 

@@ -15,6 +15,9 @@ compatibility, and document any API discoveries.
 - `src/kptncook_setup/`: standalone `kptncook-setup` entry point.
 - `tests/`: pytest suite (`conftest.py`, `tests/fixtures/`); mock HTTP for API
   clients.
+- `tests/other_process.py`: one reusable second process for lock and
+  special-file tests (fixture `other_process`). Wait for its messages or use
+  `FakeClock` instead of pauses and elapsed-time limits, which fail under load.
 - `notebooks/`: exploratory notebooks (excluded from ruff and test runs).
 - `scripts/audit_python.py`: dependency audit (run by CI).
 - `docs/architecture.md`: how the modules divide the work, and the refactoring plan.

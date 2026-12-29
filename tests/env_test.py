@@ -1,5 +1,4 @@
 import os
-import multiprocessing
 
 import pytest
 import stat
@@ -15,6 +14,7 @@ from kptncook.env import (
     upsert_env_value,
 )
 from kptncook_setup import ENV_TEMPLATE as SETUP_ENV_TEMPLATE
+from other_process import report_waiting
 
 
 def test_read_env_values_skips_comments(tmp_path):
@@ -249,39 +249,34 @@ def test_upsert_env_value_keeps_symlink(tmp_path):
     assert stat.S_IMODE(real_env.stat().st_mode) == 0o600
 
 
-def _concurrent_env_writer(path, key, value, entered, release, read, started):
-    """Synthetic process worker: pause the first writer just before publication."""
+def _second_env_writer(peer, path, key):
+    """Synthetic second process: report a taken lock and the first read."""
     import kptncook.env as env_module
 
-    original_write = env_module._atomic_write_env
     original_read = env_module._read_env_content
-    target_path = path.resolve()
-
-    def write(*args, **kwargs):
-        if entered is not None:
-            entered.set()
-            assert release.wait(10)
-        return original_write(*args, **kwargs)
+    targets = (path, path.resolve())
 
     def read_content(target):
-        if target in (path, target_path) and read is not None:
-            read.set()
+        if target in targets:
+            peer.send("read")
         return original_read(target)
 
-    env_module._atomic_write_env = write
-    env_module._read_env_content = read_content
-    if started is not None:
-        started.set()
-    if key is None:
-        scaffold_env_file(path)
-    else:
-        upsert_env_value(path, key, value)
+    with pytest.MonkeyPatch.context() as patch:
+        report_waiting(peer, patch)
+        patch.setattr(env_module, "_read_env_content", read_content)
+        if key is None:
+            scaffold_env_file(path)
+        else:
+            upsert_env_value(path, key, "two")
 
 
 @pytest.mark.parametrize("second_key", ["SECOND", "FIRST", None])
 @pytest.mark.parametrize("alias", [False, True])
-def test_concurrent_env_updates_serialize_before_read(tmp_path, second_key, alias):
-    context = multiprocessing.get_context("spawn")
+def test_concurrent_env_updates_serialize_before_read(
+    tmp_path, monkeypatch, other_process, second_key, alias
+):
+    import kptncook.env as env_module
+
     env_path = tmp_path / ".env"
     if second_key is not None:
         env_path.write_text("KEEP=synthetic\n")
@@ -292,30 +287,20 @@ def test_concurrent_env_updates_serialize_before_read(tmp_path, second_key, alia
             second_path.symlink_to(env_path)
         except OSError:
             pytest.skip("symlink creation unavailable")
-    entered, release, read, started = [context.Event() for _ in range(4)]
-    first = context.Process(
-        target=_concurrent_env_writer,
-        args=(env_path, "FIRST", "one", entered, release, None, None),
-    )
-    second = context.Process(
-        target=_concurrent_env_writer,
-        args=(second_path, second_key, "two", None, None, read, started),
-    )
-    first.start()
-    try:
-        assert entered.wait(10)
-        second.start()
-        assert started.wait(10)
-        assert not read.wait(0.5), "second writer read while first update was pending"
-    finally:
-        release.set()
-        for process in (first, second):
-            if process.pid is not None:
-                process.join(10)
-                if process.is_alive():
-                    process.terminate()
-                    process.join(10)
-    assert first.exitcode == second.exitcode == 0
+    original_write = env_module._atomic_write_env
+
+    def write_while_second_waits(*args, **kwargs):
+        # The first writer is just before publication and holds the lock.
+        other_process.start(_second_env_writer, second_path, second_key)
+        assert other_process.message() == "blocked", (
+            "second writer read while first update was pending"
+        )
+        return original_write(*args, **kwargs)
+
+    monkeypatch.setattr(env_module, "_atomic_write_env", write_while_second_waits)
+    upsert_env_value(env_path, "FIRST", "one")
+    assert other_process.message() == "read"
+    other_process.result()
     values = read_env_values(env_path)
     if second_key is not None:
         assert values["KEEP"] == "synthetic"

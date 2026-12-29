@@ -1,7 +1,6 @@
 """Ambiguous identity and lock failures preserve both repository snapshots."""
 
 import json
-import multiprocessing
 from datetime import date
 from pathlib import Path
 
@@ -9,6 +8,7 @@ import pytest
 
 from kptncook import repositories
 from kptncook.repositories import RecipeInDb, RecipeRepository, RepositoryError
+from other_process import report_waiting
 
 
 def entry(oid, title="Synthetic"):
@@ -84,66 +84,38 @@ def test_lock_failure_refuses_mutation_but_keeps_reads(
     assert repo.list_by_id() == {"stored": entry("stored")}
 
 
-def writer(base_dir, oid, ready, read, release):
-    # Independent processes exercise the portable backend on this platform.
+def second_writer(peer, base_dir):
+    # An independent process exercises the portable backend on this platform.
     repo = RecipeRepository(Path(base_dir))
-    if release is not None:
-        original = repo._write_models
+    original_read = repo._read_models
 
-        def gated_write(models, **kwargs):
-            read.set()
-            assert release.wait(15)
-            original(models, **kwargs)
+    def tracked_read():
+        result = original_read()
+        peer.send("read")
+        return result
 
-        repo._write_models = gated_write
-    else:
-        original_read = repo._read_models
-
-        def tracked_read():
-            result = original_read()
-            read.set()
-            return result
-
-        repo._read_models = tracked_read
-    ready.set()
-    repo.add(entry(oid))
+    with pytest.MonkeyPatch.context() as patch:
+        report_waiting(peer, patch)
+        patch.setattr(repo, "_read_models", tracked_read)
+        repo.add(entry("1"))
 
 
-def test_process_writers_keep_independent_updates(tmp_path):
-    context = multiprocessing.get_context("spawn")
-    ready = [context.Event(), context.Event()]
-    read = [context.Event(), context.Event()]
-    release = context.Event()
-    processes = [
-        context.Process(
-            target=writer,
-            args=(
-                str(tmp_path),
-                str(i),
-                ready[i],
-                read[i],
-                release if i == 0 else None,
-            ),
+def test_process_writers_keep_independent_updates(tmp_path, other_process):
+    repo = RecipeRepository(tmp_path)
+    write_models = repo._write_models
+
+    def write_while_second_waits(models, **kwargs):
+        other_process.start(second_writer, str(tmp_path))
+        assert other_process.message() == "blocked", (
+            "Concurrent writer read a stale repository"
         )
-        for i in range(2)
-    ]
-    try:
-        processes[0].start()
-        assert read[0].wait(15)
-        processes[1].start()
-        assert ready[1].wait(15)
-        assert not read[1].wait(0.5), "Concurrent writer read a stale repository"
-        release.set()
-        for process in processes:
-            process.join(15)
-            assert process.exitcode == 0
-        assert set(RecipeRepository(tmp_path).list_by_id()) == {"0", "1"}
-    finally:
-        release.set()
-        for process in processes:
-            if process.pid is not None and process.is_alive():
-                process.terminate()
-                process.join(5)
+        write_models(models, **kwargs)
+
+    repo._write_models = write_while_second_waits
+    repo.add(entry("0"))
+    assert other_process.message() == "read"
+    other_process.result()
+    assert set(RecipeRepository(tmp_path).list_by_id()) == {"0", "1"}
 
 
 @pytest.mark.parametrize("feed", ["today", "dailies"])

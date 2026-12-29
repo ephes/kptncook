@@ -1,37 +1,38 @@
-"""Same-machine sync ownership with real spawned processes and file locks."""
+"""Same-machine sync ownership with a real second process and file locks."""
 
 import json
-import multiprocessing
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from kptncook.services import mealie_sync, workflows
+from other_process import FakeClock, report_waiting
 
 
-def hold_lock(lock_dir, entered, release):
-    mealie_sync.SYNC_LOCK_DIR = Path(lock_dir)
-    with mealie_sync._mealie_sync_lock():
-        entered.set()
-        release.wait(2)
+def hold_lock(peer, lock_dir):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(mealie_sync, "SYNC_LOCK_DIR", Path(lock_dir))
+        with mealie_sync._mealie_sync_lock():
+            peer.send("held")
+            peer.recv()
 
 
-def test_sync_busy_timeout_closes_client_and_allows_retry(monkeypatch, tmp_path):
+def test_sync_busy_timeout_closes_client_and_allows_retry(
+    monkeypatch, tmp_path, other_process
+):
     from kptncook.services.repository import RepositoryRecipesResult
 
-    context = multiprocessing.get_context("spawn")
-    entered, release = context.Event(), context.Event()
     lock_dir = tmp_path / "locks"
-    process = context.Process(target=hold_lock, args=(str(lock_dir), entered, release))
+    clock = FakeClock()
     calls = []
     client = SimpleNamespace(
         close=lambda: calls.append("close"),
         create_recipe=lambda recipe: pytest.fail("No remote writes"),
     )
+    monkeypatch.setattr(mealie_sync.filelock, "time", clock)
     monkeypatch.setattr(mealie_sync, "SYNC_LOCK_DIR", lock_dir)
-    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_TIMEOUT_SECONDS", 0.1, raising=False)
+    monkeypatch.setattr(mealie_sync, "SYNC_LOCK_TIMEOUT_SECONDS", 0.1)
     monkeypatch.setattr(mealie_sync, "get_mealie_client", lambda: client)
     monkeypatch.setattr(
         mealie_sync,
@@ -43,24 +44,16 @@ def test_sync_busy_timeout_closes_client_and_allows_retry(monkeypatch, tmp_path)
         "load_repository_recipes",
         lambda: calls.append("local") or RepositoryRecipesResult([], []),
     )
-    try:
-        process.start()
-        assert entered.wait(15)
-        start = time.monotonic()
-        with pytest.raises(workflows.UserFacingError, match="busy"):
-            mealie_sync.sync_with_mealie_result()
-        assert time.monotonic() - start < 1.5
-        assert calls == ["close"]
-        release.set()
-        process.join(5)
-        assert process.exitcode == 0
-        assert mealie_sync.sync_with_mealie_result().created_count == 0
-        assert calls == ["close", "inventory", "local", "close"]
-    finally:
-        release.set()
-        if process.is_alive():
-            process.terminate()
-        process.join(5)
+    other_process.start(hold_lock, str(lock_dir))
+    assert other_process.message() == "held"
+    with pytest.raises(workflows.UserFacingError, match="busy"):
+        mealie_sync.sync_with_mealie_result()
+    assert clock.now == pytest.approx(0.1)  # the whole budget and no more
+    assert calls == ["close"]
+    other_process.send("release")
+    other_process.result()
+    assert mealie_sync.sync_with_mealie_result().created_count == 0
+    assert calls == ["close", "inventory", "local", "close"]
 
 
 def test_interrupted_lock_wait_closes_client(monkeypatch):
@@ -80,17 +73,12 @@ def test_interrupted_lock_wait_closes_client(monkeypatch):
     assert calls == ["close"]
 
 
-def sync_process(
-    lock_dir, remote, local, started, inventory_entered, release, results, fail
-):
+def sync(patch, lock_dir, remote, local, on_inventory):
     # Each process has independent Python state; only the synthetic server file
     # and the production advisory lock are shared.
     from kptncook.config import settings
     from kptncook.models import Recipe
     from kptncook.services.repository import RepositoryRecipesResult
-
-    mealie_sync.SYNC_LOCK_DIR = Path(lock_dir)
-    settings.mealie_url = "https://MEALIE.example:443/api/"
 
     class Client:
         inventory_timeout = 120.0
@@ -99,12 +87,8 @@ def sync_process(
             pass
 
         def get_all_recipes(self, *, deadline):
-            inventory_entered.set()
             rows = [json.loads(line) for line in Path(remote).read_text().splitlines()]
-            if release is not None:
-                assert release.wait(15)
-            if fail:
-                raise RuntimeError("synthetic inventory failure")
+            on_inventory()
             return [SimpleNamespace(slug=row) for row in rows]
 
         def get_inventory_detail(self, slug, *, deadline):
@@ -116,72 +100,50 @@ def sync_process(
             with Path(remote).open("a") as output:
                 output.write(json.dumps(recipe.extras["kptncook_id"]) + "\n")
 
-    mealie_sync.get_mealie_client = Client
-    mealie_sync.load_repository_recipes = lambda: RepositoryRecipesResult(
-        [Recipe.model_validate(local)], []
+    patch.setattr(mealie_sync, "SYNC_LOCK_DIR", Path(lock_dir))
+    patch.setattr(settings, "mealie_url", "https://MEALIE.example:443/api/")
+    patch.setattr(mealie_sync, "get_mealie_client", Client)
+    patch.setattr(
+        mealie_sync,
+        "load_repository_recipes",
+        lambda: RepositoryRecipesResult([Recipe.model_validate(local)], []),
     )
-    started.set()
-    try:
-        result = mealie_sync.sync_with_mealie_result()
-        results.put(("ok", result.created_count))
-    except RuntimeError:
-        results.put(("failure", 0))
+    return mealie_sync.sync_with_mealie_result().created_count
+
+
+def second_sync(peer, lock_dir, remote, local):
+    with pytest.MonkeyPatch.context() as patch:
+        report_waiting(peer, patch)
+        return sync(patch, lock_dir, remote, local, lambda: peer.send("inventory"))
 
 
 @pytest.mark.parametrize("first_fails", [False, True])
-def test_sync_inventory_and_create_have_one_owner(tmp_path, minimal, first_fails):
-    context = multiprocessing.get_context("spawn")
+def test_sync_inventory_and_create_have_one_owner(
+    tmp_path, minimal, monkeypatch, other_process, first_fails
+):
     remote = tmp_path / "synthetic-server.jsonl"
     remote.write_text("")
-    release = context.Event()
-    entered = [context.Event(), context.Event()]
-    started = [context.Event(), context.Event()]
-    results = context.Queue()
-    processes = [
-        context.Process(
-            target=sync_process,
-            args=(
-                str(tmp_path / "locks"),
-                str(remote),
-                minimal,
-                started[i],
-                entered[i],
-                release if i == 0 else None,
-                results,
-                first_fails if i == 0 else False,
-            ),
-        )
-        for i in range(2)
-    ]
-    try:
-        processes[0].start()
-        assert entered[0].wait(15)
-        processes[1].start()
-        assert started[1].wait(15)
-        assert not entered[1].wait(0.5), (
+    paths = str(tmp_path / "locks"), str(remote)
+
+    def start_second():
+        other_process.start(second_sync, *paths, minimal)
+        assert other_process.message() == "blocked", (
             "Second process read inventory while the first owned sync"
         )
-        release.set()
-        for process in processes:
-            process.join(15)
-            assert process.exitcode == 0
-        assert sorted(results.get(timeout=3) for _ in processes) == (
-            [("failure", 0), ("ok", 1)] if first_fails else [("ok", 0), ("ok", 1)]
-        )
-        assert [json.loads(line) for line in remote.read_text().splitlines()] == [
-            minimal["_id"]["$oid"]
-        ]
-        assert entered[
-            1
-        ].is_set()  # Next owner refreshed inventory, including after failure.
-    finally:
-        release.set()
-        for process in processes:
-            if process.pid is not None and process.is_alive():
-                process.terminate()
-                process.join(5)
-        results.close()
-        results.join_thread()
+        if first_fails:
+            raise RuntimeError("synthetic inventory failure")
+
+    if first_fails:
+        with pytest.raises(RuntimeError, match="synthetic inventory failure"):
+            sync(monkeypatch, *paths, minimal, start_second)
+    else:
+        assert sync(monkeypatch, *paths, minimal, start_second) == 1
+    # Next owner refreshed inventory, including after failure.
+    assert other_process.message() == "inventory"
+    assert other_process.result() == (1 if first_fails else 0)
+    assert [json.loads(line) for line in remote.read_text().splitlines()] == [
+        minimal["_id"]["$oid"]
+    ]
 
 
 def test_sync_lock_canonical_target_and_credential_rotation(monkeypatch, tmp_path):

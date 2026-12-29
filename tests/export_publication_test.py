@@ -555,7 +555,13 @@ def test_paprika_releases_each_serialized_recipe(minimal, tmp_path, monkeypatch)
         Recipe.model_validate(dict(minimal, _id={"$oid": f"{i:024x}"}))
         for i in range(100)
     ]
-    filename = exporter.export(recipes)
+    # Collect before each recipe without walking every object of the test run.
+    gc.collect()
+    gc.freeze()
+    try:
+        filename = exporter.export(recipes)
+    finally:
+        gc.unfreeze()
     assert len(live) == 100
     with zipfile.ZipFile(filename) as archive:
         assert len(archive.namelist()) == 100

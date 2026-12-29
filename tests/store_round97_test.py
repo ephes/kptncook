@@ -1,6 +1,5 @@
 """Synthetic duplicate JSON and owned-process writer contention regressions."""
 
-import multiprocessing
 from datetime import date
 
 from kptncook import filelock
@@ -51,38 +50,27 @@ def test_duplicate_members_refused_privately(tmp_path, operation, reverse, level
     assert repo.backup_path.read_bytes() == b"last good"
 
 
-def wait_for_lock(base_dir, result):
-    repositories.STORE_LOCK_TIMEOUT_SECONDS = 0.1
-    try:
-        RecipeRepository(base_dir).add(entry())
-    except RepositoryError as exc:
-        result.put(str(exc))
-    else:
-        result.put("unexpected success")
+def wait_for_lock(peer, base_dir):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(repositories, "STORE_LOCK_TIMEOUT_SECONDS", 0.1)
+        try:
+            RecipeRepository(base_dir).add(entry())
+        except RepositoryError as exc:
+            return str(exc)
+    return "unexpected success"
 
 
-def test_writer_deadline_preserves_store_and_later_recovers(tmp_path):
+def test_writer_deadline_preserves_store_and_later_recovers(tmp_path, other_process):
     repo = RecipeRepository(tmp_path)
     repo.path.write_bytes(b"[]")
     repo.backup_path.write_bytes(b"last good")
-    context = multiprocessing.get_context("spawn")
-    result = context.Queue()
-    child = context.Process(target=wait_for_lock, args=(tmp_path, result))
     with repo.lock_path.open("a+") as owner:
         filelock.lock(owner)
         inode = repo.lock_path.stat().st_ino
-        child.start()
-        try:
-            child.join(3)
-            assert not child.is_alive(), "Writer exceeded finite lock wait budget"
-            assert child.exitcode == 0
-            assert "busy" in result.get(timeout=1)
-            assert repo.path.read_bytes() == b"[]"
-            assert repo.backup_path.read_bytes() == b"last good"
-        finally:
-            if child.is_alive():
-                child.terminate()
-                child.join(5)
+        # The lock stays taken: only the finite wait budget ends the attempt.
+        assert "busy" in other_process.run(wait_for_lock, tmp_path)
+        assert repo.path.read_bytes() == b"[]"
+        assert repo.backup_path.read_bytes() == b"last good"
     repo.add(entry())
     assert repo.list() == [entry()]
     assert repo.lock_path.stat().st_ino == inode

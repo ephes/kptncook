@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from kptncook import env
+from other_process import HANG_LIMIT_SECONDS, FakeClock
 
 
 @pytest.mark.parametrize("kind", ["symlink", "fifo", "directory", "hardlink"])
@@ -57,10 +58,10 @@ def test_config_lock_refuses_replaced_named_inode(tmp_path, monkeypatch):
         monkeypatch.setattr(env.os, "open", observe)
         waiter = threading.Thread(target=update, daemon=True)
         waiter.start()
-        assert opened.wait(2)
+        assert opened.wait(HANG_LIMIT_SECONDS)
         lock.rename(tmp_path / "retired-lock")
         lock.touch()
-    waiter.join(2)
+    waiter.join(HANG_LIMIT_SECONDS)
     assert not waiter.is_alive()
     assert len(errors) == 1
     assert "lock file changed" in str(errors[0])
@@ -140,55 +141,36 @@ def test_unreadable_config_is_not_missing(tmp_path, monkeypatch):
         env.read_env_values(config)
 
 
-def test_config_lock_wait_is_bounded_and_retry_succeeds(tmp_path):
-    import subprocess
-    import sys
-    import time
+def hold_config_lock(peer, path):
+    from kptncook import filelock
+
+    with filelock.Lock(path, timeout=0):
+        peer.send("held")
+        peer.recv()
+
+
+def test_config_lock_wait_is_bounded_and_retry_succeeds(
+    tmp_path, monkeypatch, other_process
+):
+    import traceback
+
+    from kptncook import filelock
 
     config = tmp_path / ".env"
     config.write_text("KEEP=synthetic\n")
-    holder = subprocess.Popen(
-        [
-            sys.executable,
-            "-u",
-            "-c",
-            "import sys; from kptncook import filelock; "
-            "lock = filelock.Lock(sys.argv[1], timeout=0); lock.acquire(); "
-            "print('ready'); sys.stdin.readline(); lock.release()",
-            str(tmp_path / "..env.lock"),
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    waiter_code = (
-        "from pathlib import Path; import sys; from kptncook import env; "
-        "env.ENV_LOCK_TIMEOUT_SECONDS = 0.15; "
-        "env.upsert_env_value(Path(sys.argv[1]), 'NEW', 'value')"
-    )
-    try:
-        assert holder.stdout.readline().strip() == "ready"
-        started = time.monotonic()
-        result = subprocess.run(
-            [sys.executable, "-c", waiter_code, str(config)],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        assert time.monotonic() - started < 2
-        assert result.returncode != 0
-        assert "Configuration is busy" in result.stderr
-        assert "synthetic" not in result.stderr
-        assert config.read_text() == "KEEP=synthetic\n"
-    finally:
-        holder.communicate("release\n", timeout=5)
-    result = subprocess.run(
-        [sys.executable, "-c", waiter_code, str(config)],
-        capture_output=True,
-        text=True,
-        timeout=2,
-    )
-    assert result.returncode == 0, result.stderr
+    clock = FakeClock()
+    monkeypatch.setattr(filelock, "time", clock)
+    monkeypatch.setattr(env, "ENV_LOCK_TIMEOUT_SECONDS", 0.15)
+    other_process.start(hold_config_lock, str(tmp_path / "..env.lock"))
+    assert other_process.message() == "held"
+    with pytest.raises(OSError, match="Configuration is busy") as error:
+        env.upsert_env_value(config, "NEW", "value")
+    assert clock.now == pytest.approx(0.15)  # the whole budget and no more
+    assert "synthetic" not in "".join(traceback.format_exception(error.value))
+    assert config.read_text() == "KEEP=synthetic\n"
+    other_process.send("release")
+    other_process.result()
+    env.upsert_env_value(config, "NEW", "value")
     assert env.read_env_values(config) == {"KEEP": "synthetic", "NEW": "value"}
 
 

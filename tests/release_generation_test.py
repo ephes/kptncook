@@ -1,6 +1,5 @@
 """Offline release preparation must retain competing generations."""
 
-import multiprocessing
 import os
 import stat
 import subprocess
@@ -10,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from kptncook import release
+from other_process import HANG_LIMIT_SECONDS, FakeClock, report_waiting
 
 
 def files(tmp_path):
@@ -70,62 +70,44 @@ def test_failed_second_write_cannot_compensate_external_edit(tmp_path, monkeypat
     assert record.exists()
 
 
-def prepare_process(directory, started, entered, resume, results):
+def prepare_process(peer, directory, pause):
     from kptncook import release
 
     original = release._updated_changelog
 
-    def pause(*args, **kwargs):
-        entered.set()
-        assert resume.wait(10)
+    def report_entry(*args, **kwargs):
+        peer.send("entered")
+        if pause:
+            peer.recv()
         return original(*args, **kwargs)
 
-    release._updated_changelog = pause
-    try:
-        started.set()
-        release.prepare_release(
-            Path(directory) / "CHANGELOG.md",
-            Path(directory) / "pyproject.toml",
-            version="0.0.2",
-        )
-        results.put("ok")
-    except release.ReleaseError:
-        results.put("refused")
+    with pytest.MonkeyPatch.context() as patch:
+        report_waiting(peer, patch)
+        patch.setattr(release, "_updated_changelog", report_entry)
+        try:
+            release.prepare_release(
+                Path(directory) / "CHANGELOG.md",
+                Path(directory) / "pyproject.toml",
+                version="0.0.2",
+            )
+        except release.ReleaseError:
+            return "refused"
+    return "ok"
 
 
-def test_preparations_serialize_before_reading(tmp_path):
-    files(tmp_path)
-    ctx = multiprocessing.get_context("spawn")
-    started = [ctx.Event(), ctx.Event()]
-    entered = [ctx.Event(), ctx.Event()]
-    resume = ctx.Event()
-    results = ctx.Queue()
-    processes = [
-        ctx.Process(
-            target=prepare_process,
-            args=(str(tmp_path), started[i], event, resume, results),
-        )
-        for i, event in enumerate(entered)
-    ]
-    try:
-        processes[0].start()
-        assert entered[0].wait(10)
-        processes[1].start()
-        assert started[1].wait(10)
-        assert not entered[1].wait(0.5)
-        resume.set()
-        for process in processes:
-            process.join(10)
-            assert process.exitcode == 0
-        assert sorted(results.get(timeout=2) for _ in processes) == ["ok", "refused"]
-    finally:
-        resume.set()
-        for process in processes:
-            if process.pid and process.is_alive():
-                process.terminate()
-                process.join(5)
-        results.close()
-        results.join_thread()
+def test_preparations_serialize_before_reading(tmp_path, monkeypatch, other_process):
+    changelog, project = files(tmp_path)
+    original = release._updated_changelog
+
+    def update_while_second_waits(*args, **kwargs):
+        other_process.start(prepare_process, str(tmp_path), False)
+        assert other_process.message() == "blocked"
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(release, "_updated_changelog", update_while_second_waits)
+    release.prepare_release(changelog, project, version="0.0.2")
+    assert other_process.message() == "entered"
+    assert other_process.result() == "refused"
 
 
 @pytest.mark.parametrize(
@@ -187,37 +169,20 @@ def test_edit_after_first_publication_prevents_second_publication(
     assert next(tmp_path.glob("CHANGELOG.md.recovery-*")).read_bytes() == originals[0]
 
 
-def test_release_wait_is_bounded(tmp_path, monkeypatch):
-    import time
-
+def test_release_wait_is_bounded(tmp_path, monkeypatch, other_process):
     files(tmp_path)
-    ctx = multiprocessing.get_context("spawn")
-    started, entered, resume = ctx.Event(), ctx.Event(), ctx.Event()
-    results = ctx.Queue()
-    process = ctx.Process(
-        target=prepare_process, args=(str(tmp_path), started, entered, resume, results)
-    )
-    try:
-        process.start()
-        assert entered.wait(10)
-        monkeypatch.setattr(release, "RELEASE_LOCK_TIMEOUT_SECONDS", 0.1)
-        begin = time.monotonic()
-        with pytest.raises(release.ReleaseError, match="busy"):
-            release.prepare_release(
-                tmp_path / "CHANGELOG.md", tmp_path / "pyproject.toml", version="0.0.3"
-            )
-        assert time.monotonic() - begin < 1.5
-        resume.set()
-        process.join(10)
-        assert process.exitcode == 0
-        assert results.get(timeout=2) == "ok"
-    finally:
-        resume.set()
-        if process.is_alive():
-            process.terminate()
-            process.join(5)
-        results.close()
-        results.join_thread()
+    clock = FakeClock()
+    monkeypatch.setattr(release.filelock, "time", clock)
+    monkeypatch.setattr(release, "RELEASE_LOCK_TIMEOUT_SECONDS", 0.1)
+    other_process.start(prepare_process, str(tmp_path), True)
+    assert other_process.message() == "entered"
+    with pytest.raises(release.ReleaseError, match="busy"):
+        release.prepare_release(
+            tmp_path / "CHANGELOG.md", tmp_path / "pyproject.toml", version="0.0.3"
+        )
+    assert clock.now == pytest.approx(0.1)  # the whole budget and no more
+    other_process.send("resume")
+    assert other_process.result() == "ok"
 
 
 @pytest.mark.parametrize(
@@ -318,7 +283,7 @@ def test_release_command_refuses_fifo_without_waiting(tmp_path, command):
         ],
         capture_output=True,
         text=True,
-        timeout=5,
+        timeout=HANG_LIMIT_SECONDS,
     )
 
     assert result.returncode == 1
@@ -530,7 +495,7 @@ def test_release_requires_directory_sync(tmp_path, monkeypatch, scenario):
         "edit_stage",
     ],
 )
-def test_prepare_recovers_after_process_death(tmp_path, interruption):
+def test_prepare_recovers_after_process_death(tmp_path, capsys, interruption):
     changelog, project = files(tmp_path)
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -579,8 +544,7 @@ release.prepare_release(changelog, project, version="0.0.2", release_date="2026-
             str(project),
             interruption,
         ],
-        capture_output=True,
-        timeout=10,
+        capture_output=True,  # no timeout: every wait in the script is bounded
     )
     assert crashed.returncode == -9, crashed.stderr.decode()
     canceled = interruption in {"before_first", "after_rollback"}
@@ -599,35 +563,34 @@ release.prepare_release(changelog, project, version="0.0.2", release_date="2026-
         stage.write_bytes(b"edited stage\n")
     before_retry = changelog.read_bytes(), project.read_bytes()
 
-    resumed = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "kptncook.release",
-            "--changelog",
-            str(changelog),
-            "--pyproject",
-            str(project),
-            "prepare",
-            "0.0.2",
-            "--date",
-            "2026-11-25",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
+    # The crash happened in another process, so this one starts from the files.
+    try:
+        returncode = release.main(
+            [
+                "--changelog",
+                str(changelog),
+                "--pyproject",
+                str(project),
+                "prepare",
+                "0.0.2",
+                "--date",
+                "2026-11-25",
+            ]
+        )
+    except SystemExit as exc:
+        returncode = exc.code
+    resumed = capsys.readouterr()
 
     if interruption in {"edit", "replace_changelog", "edit_stage"}:
-        assert resumed.returncode == 1
-        assert "recovery conflict" in resumed.stderr
-        assert ".kptncook-release.intent" in resumed.stderr
+        assert returncode == 1
+        assert "recovery conflict" in resumed.err
+        assert ".kptncook-release.intent" in resumed.err
         assert (changelog.read_bytes(), project.read_bytes()) == before_retry
         assert (tmp_path / ".kptncook-release.intent").is_file()
     else:
-        assert resumed.returncode == 0, resumed.stderr
+        assert returncode == 0, resumed.err
         expected_date = "2026-11-25" if canceled else "2026-11-24"
-        assert f"Prepared release 0.0.2 dated {expected_date}." in resumed.stdout
+        assert f"Prepared release 0.0.2 dated {expected_date}." in resumed.out
         assert f"0.0.2 - {expected_date}" in changelog.read_text()
         assert project.read_bytes() == b'[project]\nversion = "0.0.2"\n'
         assert {path.name for path in tmp_path.iterdir()} == {

@@ -52,7 +52,8 @@ def test_full_note_and_literal_steps_reach_local_mealie(minimal):
         }
     ]
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # shutdown() waits for one poll interval; the default is half a second.
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         with httpx.Client(timeout=5, trust_env=False) as http:

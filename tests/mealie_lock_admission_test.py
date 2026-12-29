@@ -1,6 +1,5 @@
 """Special lock names must never block before the lock deadline."""
 
-import multiprocessing
 import os
 import stat
 from pathlib import Path
@@ -10,18 +9,19 @@ import pytest
 from kptncook.services import mealie_sync, workflows
 
 
-def try_lock(directory, results):
-    mealie_sync.SYNC_LOCK_DIR = Path(directory)
-    mealie_sync.SYNC_LOCK_TIMEOUT_SECONDS = 0.1
-    try:
-        with mealie_sync._mealie_sync_lock():
-            results.put("entered")
-    except workflows.UserFacingError:
-        results.put("refused")
+def try_lock(peer, directory):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(mealie_sync, "SYNC_LOCK_DIR", Path(directory))
+        patch.setattr(mealie_sync, "SYNC_LOCK_TIMEOUT_SECONDS", 0.1)
+        try:
+            with mealie_sync._mealie_sync_lock():
+                return "entered"
+        except workflows.UserFacingError:
+            return "refused"
 
 
 @pytest.mark.parametrize("kind", ["fifo", "symlink", "hardlink", "public"])
-def test_unsafe_lock_name_refused_promptly(tmp_path, monkeypatch, kind):
+def test_unsafe_lock_name_refused_promptly(tmp_path, monkeypatch, other_process, kind):
     if os.name == "nt" and kind in ("fifo", "public"):
         pytest.skip("Windows has neither FIFOs nor POSIX permissions")
     directory = tmp_path / "locks"
@@ -42,24 +42,9 @@ def test_unsafe_lock_name_refused_promptly(tmp_path, monkeypatch, kind):
     else:
         lock.write_bytes(b"")
         lock.chmod(0o644)
-    ctx = multiprocessing.get_context("spawn")
-    results = ctx.Queue()
-    process = ctx.Process(target=try_lock, args=(str(directory), results))
-    try:
-        process.start()
-        process.join(5)
-        assert not process.is_alive(), (
-            "Opening the lock blocked before the wait deadline"
-        )
-        assert process.exitcode == 0
-        assert results.get(timeout=1) == "refused"
-        assert other.read_bytes() == b"Keep this synthetic content"
-    finally:
-        if process.is_alive():
-            process.terminate()
-            process.join(5)
-        results.close()
-        results.join_thread()
+    # Opening a FIFO must not block, so the attempt runs where it can be killed.
+    assert other_process.run(try_lock, str(directory)) == "refused"
+    assert other.read_bytes() == b"Keep this synthetic content"
 
 
 class _ReportedOs:

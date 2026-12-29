@@ -1,6 +1,5 @@
 """Real filesystem and process fixtures for stable mutation lock admission."""
 
-import multiprocessing
 import os
 from datetime import date
 from pathlib import Path
@@ -10,39 +9,23 @@ import pytest
 
 from kptncook import repositories
 from kptncook.repositories import RecipeInDb, RecipeRepository, RepositoryError
+from other_process import report_waiting
 
 
-def mutate(base_dir, result, waiting=None):
-    if waiting is not None:
-        original = repositories.filelock.lock
-
-        def tracked_lock(*args):
-            waiting.set()
-            return original(*args)
-
-        repositories.filelock.lock = tracked_lock
-    try:
-        RecipeRepository(Path(base_dir)).add(
-            RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "new"}})
-        )
-    except RepositoryError as exc:
-        result.put(str(exc))
-    else:
-        result.put("unexpected success")
-
-
-def finish(process, result):
-    process.join(5)
-    if process.is_alive():
-        process.terminate()
-        process.join(5)
-        pytest.fail("Lock admission blocked on a special file")
-    assert process.exitcode == 0
-    assert "lock" in result.get(timeout=2).lower()
+def mutate(peer, base_dir):
+    with pytest.MonkeyPatch.context() as patch:
+        report_waiting(peer, patch)
+        try:
+            RecipeRepository(Path(base_dir)).add(
+                RecipeInDb(date=date(2026, 1, 1), data={"_id": {"$oid": "new"}})
+            )
+        except RepositoryError as exc:
+            return str(exc)
+    return "unexpected success"
 
 
 @pytest.mark.parametrize("kind", ["symlink", "fifo", "directory"])
-def test_unusable_lock_refuses_without_mutation(tmp_path, kind):
+def test_unusable_lock_refuses_without_mutation(tmp_path, other_process, kind):
     repo = RecipeRepository(tmp_path)
     repo.path.write_bytes(b"[]")
     repo.backup_path.write_bytes(b"previous recovery")
@@ -54,41 +37,29 @@ def test_unusable_lock_refuses_without_mutation(tmp_path, kind):
         os.mkfifo(repo.lock_path)
     else:
         repo.lock_path.mkdir()
-    context = multiprocessing.get_context("spawn")
-    result = context.Queue()
-    process = context.Process(target=mutate, args=(str(tmp_path), result))
-    process.start()
-    finish(process, result)
+    # A FIFO must not block, so the attempt runs where it can be killed.
+    assert "lock" in other_process.run(mutate, str(tmp_path)).lower()
     assert repo.path.read_bytes() == b"[]"
     assert repo.backup_path.read_bytes() == b"previous recovery"
     assert sentinel.read_bytes() == b"outside sentinel"
     assert repo.lock_path.exists()  # Refusal must never unlink the stable name.
 
 
-def test_waiting_writer_refuses_replaced_lock_inode(tmp_path):
+def test_waiting_writer_refuses_replaced_lock_inode(tmp_path, other_process):
     repo = RecipeRepository(tmp_path)
     repo.path.write_bytes(b"[]")
     repo.backup_path.write_bytes(b"previous recovery")
-    context = multiprocessing.get_context("spawn")
-    result = context.Queue()
-    waiting = context.Event()
-    process = context.Process(target=mutate, args=(str(tmp_path), result, waiting))
-    try:
-        with repo.lock_path.open("a+") as owner:
-            filelock.lock(owner)
-            process.start()
-            assert waiting.wait(5)
-            replacement = tmp_path / "replacement-lock"
-            replacement.touch()
-            os.replace(replacement, repo.lock_path)
-            filelock.unlock(owner)
-        finish(process, result)
-        assert repo.path.read_bytes() == b"[]"
-        assert repo.backup_path.read_bytes() == b"previous recovery"
-    finally:
-        if process.pid is not None and process.is_alive():
-            process.terminate()
-            process.join(5)
+    with repo.lock_path.open("a+") as owner:
+        filelock.lock(owner)
+        other_process.start(mutate, str(tmp_path))
+        assert other_process.message() == "blocked"
+        replacement = tmp_path / "replacement-lock"
+        replacement.touch()
+        os.replace(replacement, repo.lock_path)
+        filelock.unlock(owner)
+    assert "lock" in other_process.result().lower()
+    assert repo.path.read_bytes() == b"[]"
+    assert repo.backup_path.read_bytes() == b"previous recovery"
 
 
 @pytest.mark.parametrize("operation", ["add", "create_backup"])

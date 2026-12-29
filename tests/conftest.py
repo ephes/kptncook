@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from kptncook.config import Settings, clear_settings_cache, settings
+from other_process import OtherProcess
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +34,20 @@ def reset_grouping_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "kptncook_ingredient_group_labels", None)
     yield
     clear_settings_cache()
+
+
+@pytest.fixture(scope="session")
+def _shared_other_process():
+    process = OtherProcess()
+    yield process
+    process.stop()
+
+
+@pytest.fixture
+def other_process(_shared_other_process):
+    """A second interpreter that tests share; see ``other_process.py``."""
+    yield _shared_other_process
+    _shared_other_process.end_test()
 
 
 @pytest.fixture
