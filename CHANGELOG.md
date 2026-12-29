@@ -1,12 +1,6 @@
 Unreleased
 ==========
 
-### Fixes
-- `backup-favorites` lists favorites that KptnCook did not return and exits with
-  status 1. Before, it reported success even when recipes were missing. The
-  recipes it received are still saved, and a favorite saved by an earlier run
-  does not count as missing.
-
 0.0.45 - 2026-12-29
 ===================
 
@@ -15,6 +9,11 @@ Unreleased
   specific kptncook version. Without it, the latest release is installed (#97).
 
 ### Fixes
+- **Changed exit status:** `backup-favorites` lists favorites that KptnCook did
+  not return and exits with status 1. Before, it reported success even when
+  recipes were missing. The recipes it received are still saved, and a favorite
+  saved by an earlier run does not count as missing. Scheduled backups can
+  therefore fail where they reported success until now.
 - `export-recipes-to-tandoor` writes files in the layout Tandoor's importer reads.
   Before, Tandoor could not read them: the recipe was not packed the way it
   expects, required fields were missing, and the ingredients were in a place it
