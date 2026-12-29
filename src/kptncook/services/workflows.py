@@ -577,12 +577,12 @@ def _export_recipes_to_paprika(
             {recipe.id.oid for recipe in new_recipes}
         )
         recipes = new_recipes
-        if not recipes:
-            return PaprikaExportResult(
-                filename="",
-                invalid_repository_entries=repository_result.invalid_entries,
-                skipped_count=skipped_count,
-            )
+    if not recipes:
+        return PaprikaExportResult(
+            filename="",
+            invalid_repository_entries=repository_result.invalid_entries,
+            skipped_count=skipped_count,
+        )
     exporter = PaprikaExporter(full_size_photos=full_size_photos)
 
     def record_exported(identifiers: Iterable[str]) -> None:

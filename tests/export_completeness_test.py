@@ -8,8 +8,10 @@ from zipfile import ZipFile
 
 import pytest
 import yaml
+from typer.testing import CliRunner
 
 from tandoor_archive import open_tandoor_export
+from kptncook.cli import app
 from kptncook.export_publication import move_to_free_target
 from kptncook.markdown_exporter import MarkdownExporter
 from kptncook.mealie import kptncook_to_mealie
@@ -119,3 +121,26 @@ def test_filename_budget_reserves_unicode_id_and_counter(tmp_path):
             assert old.read_bytes() == content
         previous[target] = target.read_bytes()
     assert any(f"-{identifier}-3.zip" in path.name for path in previous)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["export-recipes-to-paprika"],
+        ["export-recipes-to-paprika", "--per-recipe"],
+        ["export-recipes-to-tandoor"],
+        ["export-recipes-to-markdown"],
+    ],
+)
+def test_export_without_saved_recipes_writes_and_claims_nothing(
+    command, tmp_path, monkeypatch
+):
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+    result = CliRunner().invoke(app, command)
+
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "No recipes to export; no file was written."
+    assert list(cwd.iterdir()) == []

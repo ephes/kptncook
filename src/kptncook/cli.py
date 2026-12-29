@@ -581,6 +581,10 @@ def search_kptncook_recipe_by_id(id_: str):
 OptionalId = Optional[str]
 
 
+def _print_nothing_to_export(kind: str = "") -> None:
+    print_literal(f"No {kind}recipes to export; no file was written.")
+
+
 @app.command(name="export-recipes-to-paprika")
 def export_recipes_to_paprika(
     _id: Annotated[OptionalId, typer.Argument()] = None,
@@ -635,11 +639,8 @@ def export_recipes_to_paprika(
         print_literal(
             f"Skipped {result.skipped_count} recipe(s) already exported to Paprika."
         )
-    if not result.filenames and (only_new or per_recipe):
-        print_literal(
-            "No %srecipes to export; no file was written."
-            % ("new " if only_new else "")
-        )
+    if not result.filename:
+        _print_nothing_to_export("new " if only_new else "")
     elif per_recipe:
         print_literal(
             "\n %d recipe(s) were exported to:\n %s\n Open the export files with "
@@ -675,6 +676,9 @@ def export_recipes_to_tandoor(
         export_recipes_to_tandoor_workflow, _id, include_images=not no_images
     )
     _print_repository_warnings(result.invalid_repository_entries)
+    if not result.filenames:
+        _print_nothing_to_export()
+        return
     print_literal(
         "\n The data was exported to '%s'. Open the export file with Tandoor.\n"
         % ", ".join(result.filenames)
@@ -699,6 +703,9 @@ def export_recipes_to_markdown(
     """
     result = _run_or_exit(export_recipes_to_markdown_workflow, _id, servings)
     _print_repository_warnings(result.invalid_repository_entries)
+    if not result.filenames:
+        _print_nothing_to_export()
+        return
     print_literal(
         "\n %d recipe(s) were exported as Markdown to:\n %s\n"
         % (len(result.filenames), "\n ".join(result.filenames))
