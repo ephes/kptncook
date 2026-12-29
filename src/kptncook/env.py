@@ -130,9 +130,8 @@ def _atomic_write_env(
             if handle.write(content) != len(content):
                 raise OSError("Incomplete configuration staging write")
         for key, value in (assignments or {}).items():
-            # set_key escapes single quotes; also escape backslashes because
-            # python-dotenv decodes doubled backslashes in single-quoted values.
-            set_key(tmp_path, key, value.replace("\\", "\\\\"), quote_mode="always")
+            # set_key escapes quotes and, since python-dotenv 1.2.3, backslashes.
+            set_key(tmp_path, key, value, quote_mode="always")
         with tmp_path.open("r+", encoding="utf-8") as handle:
             if os.fstat(handle.fileno()).st_size > MAX_ENV_BYTES:
                 raise OSError(

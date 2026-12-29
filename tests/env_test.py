@@ -348,6 +348,7 @@ def test_setup_and_runtime_parse_the_same_key(tmp_path, monkeypatch, assignment)
         "command \"double\" and 'single'",
         r"pass show synthetic\path\\folder",
         r"printf '%s' 'a\'b'",
+        "ends with a backslash\\",
         "line one\nline two",
         "",
         "ümlaut",

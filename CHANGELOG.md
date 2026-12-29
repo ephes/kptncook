@@ -86,11 +86,16 @@ Unreleased
   short error instead of a traceback.
 - `search-by-id` and the single-recipe exports accept IDs and links with spaces
   around them.
+- `kptncook setup` stores password manager commands that contain a backslash
+  unchanged again. With python-dotenv 1.2.3 or newer, which new installations
+  get, it doubled each backslash. Run `kptncook setup` again with the command
+  options to correct a command stored that way.
 - The help of `search-by-id` and the exports explains the ID argument, and
   `kptncook help` shows the complete command name.
 
 ### Dependencies
 - kptncook no longer installs `feedparser` and `jinja2`, which it did not use.
+- Dependencies updated. kptncook now requires python-dotenv 1.2.3 or newer.
 
 ### Documentation
 - The README says that there is no export of all KptnCook recipes and shows how

@@ -40,7 +40,7 @@ dependencies = [
     "click",
     "unidecode",
     "pathvalidate",
-    "python-dotenv>=1.2.2",
+    "python-dotenv>=1.2.3",
     "tomli>=2 ; python_full_version < '3.11'",
 ]
 
