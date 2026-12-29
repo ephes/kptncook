@@ -106,6 +106,19 @@ def test_share_url_uses_path_leaf():
 @pytest.mark.parametrize(
     "url",
     [
+        "https://app.kptncook.com/de/recipes/Pancake/Ab12Cd34",
+        "https://app.kptncook.com/en/recipes/Fluffy-Pancake/Ab12Cd34/?utm_source=x",
+        "https://app.kptncook.com/de/recipes/Ab12Cd34",
+        "https://app.kptncook.com/recipes/Pancake/Ab12Cd34#top",
+    ],
+)
+def test_web_page_url_uses_path_leaf(url):
+    assert parse_id(url) == ("uid", "Ab12Cd34")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
         "https://example.test/recipe/pinterest/Pancake/Ab12Cd34",
         "https://mobile.kptncook.com/other/Pancake/Ab12Cd34",
     ],
@@ -119,6 +132,7 @@ def test_unrecognized_urls_keep_generic_precedence(url):
     [
         "https://mobile.kptncook.com/recipe/pinterest/Pancake",
         "https://share.kptncook.com/Pancake",
+        "https://app.kptncook.com/de/recipes/Pancake",
     ],
 )
 def test_malformed_known_share_route_has_no_fallback(route):

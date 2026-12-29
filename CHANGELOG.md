@@ -12,6 +12,9 @@ Unreleased
   ignores. All ingredients are now on the first step, so the shopping list counts
   them once. The source link opens the recipe again. Export recipes again to get
   such files.
+- `search-by-id` and the single-recipe exports accept links to recipe pages on
+  `app.kptncook.com`, where KptnCook's shared links lead today. Before, they
+  answered "Could not find recipe".
 - Mealie imports set the number of servings the ingredient quantities are
   scaled to. Mealie 2.3 and later scale recipes from that number and showed the
   recipes as one serving, so the quantities looked too large. Recipes that were

@@ -164,8 +164,9 @@ brackets, without wrapping long lines. Terminal control characters, including
 tabs but not newlines, appear as visible escapes such as `\x0d`.
 
 Recipe IDs can be short share UIDs or 24 ASCII hexadecimal characters (case
-insensitive). Recognized KptnCook recipe share URLs use the UID or OID in the
-final path segment, with its original case. Query strings and fragments can
+insensitive). Recognized KptnCook recipe URLs (share links and pages on
+`app.kptncook.com`) use the UID or OID in the final path segment, with its
+original case. Query strings and fragments can
 accompany the link. A malformed identifier on a recognized share route is
 reported as an invalid share URL by the CLI, without searching the other URL
 segments for an ID. In other pasted text, short UIDs take precedence over

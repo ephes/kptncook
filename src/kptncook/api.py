@@ -558,6 +558,8 @@ def looks_like_oid(token: str) -> bool:
 _RECIPE_SHARE_PATHS = {
     "mobile.kptncook.com": re.compile(r"/(?:recipe/pinterest/(?:[^/]+/)?)?([^/]+)/?"),
     "share.kptncook.com": re.compile(r"/(?:[^/]+/)?([^/]+)/?"),
+    # The web page the other two redirect to: /de/recipes/<title>/<uid>
+    "app.kptncook.com": re.compile(r"/(?:[^/]+/)?recipes/(?:[^/]+/)?([^/]+)/?"),
 }
 
 
