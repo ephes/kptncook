@@ -30,6 +30,8 @@ compatibility, and document any API discoveries.
 - Type checks: `just typecheck` (mypy on `src`).
 - Tests: `just test` (`uv run pytest`) or
   `just test-one tests/test_file.py::TestClass::test_case`.
+- Lower bounds: `just test-lowest` (tests with the oldest allowed dependencies)
+  after changing a dependency or using a newer feature of one.
 - All gates: `just check` (lint, typecheck, test). These must pass before
   declaring work done.
 - Git hooks: `uv run prek install -f` (prek runs `.pre-commit-config.yaml`);

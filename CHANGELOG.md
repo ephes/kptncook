@@ -96,13 +96,17 @@ Unreleased
   as the Tandoor export and the Mealie import already did. Before, they left out
   the cover and step images of recipes whose image address redirects. Export such
   recipes again to get the images; with Paprika's `--only-new`, export them by ID.
+- kptncook starts again after `pip install -U kptncook` in an environment with
+  pydantic-settings older than 2.9. Before, pip kept the old version and every
+  command ended with a `ModuleNotFoundError`; 0.0.43 and 0.0.44 are affected.
 - The error about a missing API key names the command that adds the default key.
 - The help of `search-by-id` and the exports explains the ID argument, and
   `kptncook help` shows the complete command name.
 
 ### Dependencies
 - kptncook no longer installs `feedparser` and `jinja2`, which it did not use.
-- Dependencies updated. kptncook now requires python-dotenv 1.2.3 or newer.
+- Dependencies updated. kptncook now requires python-dotenv 1.2.3,
+  pydantic-settings 2.9, pydantic 2.7, httpx 0.24 and pathvalidate 3, or newer.
 
 ### Documentation
 - The README starts with the first steps: four commands that work without a

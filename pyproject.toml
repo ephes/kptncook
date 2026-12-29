@@ -32,14 +32,14 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "httpx >= 0.22",
+    "httpx >= 0.24",
     "rich >= 11.1.0",
-    "pydantic > 2",
-    "pydantic-settings",
+    "pydantic >= 2.7",
+    "pydantic-settings >= 2.9",
     "typer >= 0.16",
     "click",
     "unidecode",
-    "pathvalidate",
+    "pathvalidate >= 3",
     "python-dotenv>=1.2.3",
     "tomli>=2 ; python_full_version < '3.11'",
 ]

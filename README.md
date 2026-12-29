@@ -1668,6 +1668,12 @@ The recipe client supports Python 3.10+. Notebook tooling (JupyterLab in the
 development tools without JupyterLab. Smoke-check notebooks with
 `uv run --frozen python -c "import jupyterlab, tornado, setuptools"` on Python 3.11.5+.
 
+`just test-lowest` runs the tests with the oldest versions of the direct
+dependencies that `pyproject.toml` allows. Run it after changing a lower bound
+or using a newer feature of a dependency: `pip install -U kptncook` keeps an
+installed version that satisfies the bound, so a bound that is too low breaks
+existing installations.
+
 The notebook dependency graph locks SoupSieve 4.1 for CVE-2026-126190, with
 Beautiful Soup 4.14.3. SoupSieve requires Python 3.11.5+, so the notebook marker
 keeps older interpreters from falling back to an obsolete Beautiful Soup release.

@@ -28,6 +28,13 @@ test:
 test-one TARGET:
     uv run pytest {{TARGET}} -v
 
+# Run the test suite with the oldest dependency versions pyproject.toml allows
+test-lowest:
+    uv run --isolated --no-project --python 3.12 --resolution lowest-direct \
+        --with-editable . \
+        --with 'pytest>=9' --with 'pytest-mock>=3.15' --with 'markdown>=3.10' --with 'pyyaml>=6.0.3' \
+        python -m pytest
+
 # Run type checks with mypy
 typecheck:
     uv run mypy src
