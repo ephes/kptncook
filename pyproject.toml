@@ -33,14 +33,12 @@ classifiers = [
 ]
 dependencies = [
     "httpx >= 0.22",
-    "feedparser >= 6",
     "rich >= 11.1.0",
     "pydantic > 2",
     "pydantic-settings",
     "typer >= 0.16",
     "click",
     "unidecode",
-    "jinja2",
     "pathvalidate",
     "python-dotenv>=1.2.2",
     "tomli>=2 ; python_full_version < '3.11'",

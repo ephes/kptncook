@@ -70,6 +70,9 @@ Unreleased
   units if it does not have them yet; recipes that were already imported do not
   change.
 
+### Dependencies
+- kptncook no longer installs `feedparser` and `jinja2`, which it did not use.
+
 ### Documentation
 - The README says that there is no export of all KptnCook recipes and shows how
   to get chosen recipes into Tandoor through favorites or share links (asked in
