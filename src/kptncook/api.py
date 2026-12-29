@@ -11,6 +11,7 @@ from .auth import InvalidTokenError, validate_token
 from .config import get_settings
 from .control_json import _unique_object
 from .http_client import BaseHttpClient
+from .models import normalize_language
 from .repositories import RecipeInDb
 from .recipe_admission import admit_recipes, RecipeAdmissionError
 from .services.discovery import (
@@ -304,12 +305,20 @@ class KptnCookClient(BaseHttpClient):
             params["preferences"] = str(preferences)
         return params
 
+    def _recipe_query(self) -> str:
+        """Query for full recipes, which the API sends in one language only.
+
+        Without a supported ``lang`` it answers in German, whatever the path says.
+        """
+        lang = normalize_language(get_settings().kptncook_lang)
+        return f"kptnkey={self.api_key}&lang={lang}"
+
     def list_today(self) -> list[RecipeInDb]:
         """
         Get all recipes for today from kptncook api.
         """
         time_str = str(time())
-        response = self.get(f"recipes/de/{time_str}?kptnkey={self.api_key}")
+        response = self.get(f"recipes/de/{time_str}?{self._recipe_query()}")
         response.raise_for_status()
         recipes = []
         today = date.today()
@@ -409,7 +418,7 @@ class KptnCookClient(BaseHttpClient):
         if not payload:
             return []
         response = self.post(
-            f"/recipes/search?kptnkey={self.api_key}",
+            f"/recipes/search?{self._recipe_query()}",
             json=payload,
             # Favorites backup can resolve large batches, so allow a longer read timeout
             # without leaving the CLI hanging indefinitely.

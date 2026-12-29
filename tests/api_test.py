@@ -7,6 +7,7 @@ import httpx
 from pydantic_core import Url
 
 from kptncook.api import KptnCookClient, RECIPE_RESOLUTION_TIMEOUT, looks_like_uid
+from kptncook.config import settings
 
 
 def test_client_to_url():
@@ -46,8 +47,31 @@ def test_resolve_recipe_summaries_uses_bounded_timeout(monkeypatch):
     recipes = client.resolve_recipe_summaries([("oid", "635a68635100007500061cd7")])
 
     assert recipes == []
-    assert seen["path"] == "/recipes/search?kptnkey=test-key"
+    assert seen["path"] == "/recipes/search?kptnkey=test-key&lang=de"
     assert seen["timeout"] == RECIPE_RESOLUTION_TIMEOUT
+
+
+@pytest.mark.parametrize(
+    "lang, sent", [("de", "de"), ("en", "en"), (" FR ", "fr"), ("it", "en")]
+)
+def test_full_recipes_are_requested_in_the_configured_language(monkeypatch, lang, sent):
+    monkeypatch.setattr(settings, "kptncook_lang", lang)
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, json=[])
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        client = KptnCookClient("https://api.example", api_key="synthetic", client=http)
+        client.list_today()
+        client.resolve_recipe_summaries([("oid", "0" * 24)])
+
+    today, resolved = requests
+    assert today.url.path.startswith("/recipes/de/")
+    assert resolved.url.path == "/recipes/search"
+    for request in requests:
+        assert dict(request.url.params) == {"kptnkey": "synthetic", "lang": sent}
 
 
 def test_resolve_recipe_summaries_uses_one_date_for_the_batch(monkeypatch):

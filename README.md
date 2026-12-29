@@ -1255,7 +1255,9 @@ warning without credential or exception details.
 
 Optional API defaults for discovery/dailies/onboarding requests:
 
-- `KPTNCOOK_LANG` (default `de`)
+- `KPTNCOOK_LANG` (default `de`): language of recipes, section headings and units;
+  `de`, `en`, `es`, `fr` or `pt`. KptnCook sends each recipe in one language, so
+  recipes that are already saved keep theirs until they are fetched again.
 - `KPTNCOOK_STORE` (default `de`)
 - `KPTNCOOK_PREFERENCES` (for example `rt:diet_vegetarian,`)
 

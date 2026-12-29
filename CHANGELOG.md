@@ -15,6 +15,10 @@ Unreleased
 - `search-by-id` and the single-recipe exports accept links to recipe pages on
   `app.kptncook.com`, where KptnCook's shared links lead today. Before, they
   answered "Could not find recipe".
+- Recipes are fetched in the language set with `KPTNCOOK_LANG`. Before, today's
+  recipes, favorites and recipes saved by link or from a list always came in
+  German, while headings and units followed the setting. Recipes that are already
+  saved keep their language until they are fetched again.
 - Mealie imports set the number of servings the ingredient quantities are
   scaled to. Mealie 2.3 and later scale recipes from that number and showed the
   recipes as one serving, so the quantities looked too large. Recipes that were
