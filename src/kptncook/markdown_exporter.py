@@ -279,7 +279,7 @@ class MarkdownExporter:
                 continue
             attempted_urls.add(request_url)
             try:
-                image_bytes = download_image(url, budget=budget)
+                image_bytes = download_image(url, follow_redirects=True, budget=budget)
             except httpx.HTTPError:
                 logger.warning(
                     "Skipping Markdown image: download failed or exceeded limits"

@@ -430,7 +430,9 @@ class PaprikaExporter:
         if not isinstance(cover_url, str):
             return None, None
         try:
-            image_bytes = download_image(cover_url, budget=budget)
+            image_bytes = download_image(
+                cover_url, follow_redirects=True, budget=budget
+            )
         except (httpx.HTTPStatusError, httpx.RequestError) as exc:
             title = escape_controls(
                 localized_fallback(

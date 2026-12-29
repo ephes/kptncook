@@ -1,7 +1,9 @@
 """Only allowlisted image hosts receive the API key or any image request."""
 
+import base64
 import gzip
 import json
+from pathlib import Path
 from zipfile import ZipFile
 
 import httpx
@@ -177,6 +179,35 @@ def test_allowed_redirects_are_followed(default_hosts_only, monkeypatch):
     )
     assert body == b"img"
     assert requests == [f"https://{CDN}/start.jpg", f"https://{CDN}/final.jpg"]
+
+
+def test_file_exports_keep_images_behind_a_redirect(
+    default_hosts_only, monkeypatch, minimal
+):
+    # The older image host answers with a redirect to images.kptncook.com.
+    image = b"\xff\xd8\xff\xe0synthetic"
+    client_class = httpx.AsyncClient
+
+    def handle(request):
+        if request.url.host == CDN:
+            location = str(request.url.copy_with(host="images.kptncook.com"))
+            return httpx.Response(301, headers={"Location": location})
+        return httpx.Response(200, content=image)
+
+    monkeypatch.setattr(
+        image_download.httpx,
+        "AsyncClient",
+        lambda **kwargs: client_class(transport=httpx.MockTransport(handle), **kwargs),
+    )
+    cover = {"name": "cover.jpg", "type": "cover", "url": f"https://{CDN}/cover.jpg"}
+    recipe = Recipe.model_validate({**minimal, "imageList": [cover]})
+
+    name, photo = PaprikaExporter().get_cover_img_as_base64_string(recipe)
+    assert name == "cover.jpg"
+    assert base64.b64decode(photo) == image
+
+    [note] = MarkdownExporter().export([recipe])
+    assert "![" in Path(note).read_text(encoding="utf-8")
 
 
 def test_image_client_ignores_ambient_proxy_and_checks_redirects(

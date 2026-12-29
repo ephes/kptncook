@@ -91,7 +91,8 @@ def test_missing_api_key_keeps_setup_guidance(monkeypatch, tmp_path, capsys):
     config.render_settings_error(caught.value)
     output = capsys.readouterr().out
     assert "KPTNCOOK_API_KEY=your-api-key-here" in output
-    assert "kptncook setup" in output
+    assert "kptncook setup --no-fetch-access-token" in output
+    assert "unset it first" in output
 
 
 def test_scaffold_publication_failure_does_not_retain_validation_error(

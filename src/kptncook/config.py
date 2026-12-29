@@ -127,8 +127,9 @@ def render_settings_error(error: SettingsError) -> None:
         rprint("Add your KptnCook API key to the .env file or your shell:")
         print_literal(f"  {error.env_path}")
         rprint("  KPTNCOOK_API_KEY=your-api-key-here")
-        rprint("Then re-run the command, or use `kptncook setup` for guided setup.")
-        rprint("See README.md for details.")
+        rprint("Then re-run the command. To add the default key instead, run:")
+        rprint("  kptncook setup --no-fetch-access-token")
+        rprint("If your shell sets KPTNCOOK_API_KEY to an empty value, unset it first.")
         return
 
     rprint("[red]Invalid configuration.[/red]")

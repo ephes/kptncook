@@ -90,6 +90,11 @@ Unreleased
   unchanged again. With python-dotenv 1.2.3 or newer, which new installations
   get, it doubled each backslash. Run `kptncook setup` again with the command
   options to correct a command stored that way.
+- Paprika and Markdown exports follow redirects between KptnCook's image servers,
+  as the Tandoor export and the Mealie import already did. Before, they left out
+  the cover and step images of recipes whose image address redirects. Export such
+  recipes again to get the images; with Paprika's `--only-new`, export them by ID.
+- The error about a missing API key names the command that adds the default key.
 - The help of `search-by-id` and the exports explains the ID argument, and
   `kptncook help` shows the complete command name.
 
