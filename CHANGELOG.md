@@ -1,9 +1,12 @@
 Unreleased
 ==========
 
+0.0.45 - 2026-12-29
+===================
+
 ### Features
 - The Dockerfile accepts a `KPTNCOOK_VERSION` build argument to install a
-  specific kptncook version. Without it, the latest release is installed.
+  specific kptncook version. Without it, the latest release is installed (#97).
 
 ### Fixes
 - `export-recipes-to-tandoor` writes files in the layout Tandoor's importer reads.
@@ -26,7 +29,7 @@ Unreleased
 - Mealie imports set the number of servings the ingredient quantities are
   scaled to. Mealie 2.3 and later scale recipes from that number and showed the
   recipes as one serving, so the quantities looked too large. Recipes that were
-  already imported do not change.
+  already imported do not change (#98).
 - `save-todays-recipes` and `sync` always fetch today's recipes. Before, they
   silently skipped the fetch when any recipe, such as a favorite, had already
   been saved on the same day. They also print how many recipes were saved.
@@ -69,7 +72,6 @@ Unreleased
   output in other languages does not change. Mealie gets the English units as new
   units if it does not have them yet; recipes that were already imported do not
   change.
-
 - The first command after installation says that the new `.env` already holds the
   default API key and only asks to run the command again. Before, it asked for a
   key although none was missing.
