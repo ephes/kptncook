@@ -115,9 +115,7 @@ def get_kptncook_recipes_from_mealie(client: MealieApiClient) -> list[Any]:
         deadline = mealie.monotonic() + client.inventory_timeout
         recipes = client.get_all_recipes(deadline=deadline)
         if mealie.monotonic() >= deadline:
-            raise MealieInventoryError(
-                "Incomplete Mealie inventory: acquisition deadline exceeded"
-            )
+            raise MealieInventoryDeadlineError()
         recipes_with_details = []
         for position, recipe in enumerate(recipes, start=1):
             try:
@@ -129,9 +127,7 @@ def get_kptncook_recipes_from_mealie(client: MealieApiClient) -> list[Any]:
                     f"Incomplete Mealie inventory: invalid detail at inventory position {position}"
                 ) from None
             if mealie.monotonic() >= deadline:
-                raise MealieInventoryError(
-                    "Incomplete Mealie inventory: acquisition deadline exceeded"
-                )
+                raise MealieInventoryDeadlineError()
             _require_detail_matches_row(recipe, detail, position)
             recipes_with_details.append(detail)
         return [r for r in recipes_with_details if r.extras.get("source") == "kptncook"]

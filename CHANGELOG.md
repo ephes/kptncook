@@ -21,6 +21,8 @@ Unreleased
   saved keep their language until they are fetched again.
 - Exports without any saved recipe say that there was nothing to export. Before,
   they reported success, and Paprika's combined export wrote an empty file.
+- When reading a large Mealie library takes too long, the sync error names the
+  setting to raise, `MEALIE_INVENTORY_TIMEOUT_SECONDS`.
 - Mealie imports set the number of servings the ingredient quantities are
   scaled to. Mealie 2.3 and later scale recipes from that number and showed the
   recipes as one serving, so the quantities looked too large. Recipes that were

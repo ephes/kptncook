@@ -66,7 +66,7 @@ def test_elapsed_inventory_budget_prevents_sync_writes(monkeypatch, minimal, slo
         )
         if slow:
             with pytest.raises(
-                workflows.UserFacingError, match="inventory.*(deadline|time)"
+                workflows.UserFacingError, match="MEALIE_INVENTORY_TIMEOUT_SECONDS"
             ):
                 mealie_sync.sync_with_mealie_result()
         else:
@@ -112,7 +112,9 @@ def test_remaining_inventory_time_bounds_each_page_request(monkeypatch):
         )
 
     with httpx.Client(transport=httpx.MockTransport(handle)) as http:
-        with pytest.raises(mealie.MealieInventoryError, match="deadline"):
+        with pytest.raises(
+            mealie.MealieInventoryError, match="MEALIE_INVENTORY_TIMEOUT_SECONDS"
+        ):
             mealie.MealieApiClient(
                 "https://mealie.example/api", client=http, inventory_timeout=5
             )._get_all_items("foods")
@@ -140,7 +142,9 @@ def test_remaining_budget_also_bounds_detail_requests(monkeypatch):
         client = mealie.MealieApiClient(
             "https://mealie.example/api", client=http, inventory_timeout=5
         )
-        with pytest.raises(workflows.UserFacingError, match="deadline"):
+        with pytest.raises(
+            workflows.UserFacingError, match="MEALIE_INVENTORY_TIMEOUT_SECONDS"
+        ):
             mealie_sync.get_kptncook_recipes_from_mealie(client)
     assert timeouts == [5, 4, 2]
 
@@ -220,7 +224,9 @@ def test_large_inventory_can_raise_the_finite_budget(monkeypatch, budget):
             lambda base, **kwargs: mealie.MealieApiClient(base, client=http, **kwargs),
         )
         if budget == 120:
-            with pytest.raises(workflows.UserFacingError, match="deadline"):
+            with pytest.raises(
+                workflows.UserFacingError, match="MEALIE_INVENTORY_TIMEOUT_SECONDS"
+            ):
                 mealie_sync.sync_with_mealie_result()
         else:
             assert mealie_sync.sync_with_mealie_result().created_count == 0
@@ -308,7 +314,9 @@ def test_delayed_paginator_uses_sync_deadline(monkeypatch, minimal):
             "load_repository_recipes",
             lambda: RepositoryRecipesResult([Recipe.model_validate(minimal)], []),
         )
-        with pytest.raises(workflows.UserFacingError, match="inventory.*deadline"):
+        with pytest.raises(
+            workflows.UserFacingError, match="MEALIE_INVENTORY_TIMEOUT_SECONDS"
+        ):
             mealie_sync.sync_with_mealie_result()
 
     assert [item for item in requests if item[1] != "/api/app/about"] == [
@@ -377,7 +385,9 @@ def test_inventory_stops_reading_a_staggered_response(
             lambda: RepositoryRecipesResult([local], []),
         )
         if budget == 5:
-            with pytest.raises(workflows.UserFacingError, match="inventory.*deadline"):
+            with pytest.raises(
+                workflows.UserFacingError, match="MEALIE_INVENTORY_TIMEOUT_SECONDS"
+            ):
                 mealie_sync.sync_with_mealie_result()
         else:
             assert mealie_sync.sync_with_mealie_result().created_count == 0

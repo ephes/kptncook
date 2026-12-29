@@ -140,13 +140,17 @@ class MealieInventoryError(ValueError):
 class MealieInventoryDeadlineError(MealieInventoryError):
     """The shared acquisition time has expired."""
 
+    def __init__(self) -> None:
+        super().__init__(
+            "Incomplete Mealie inventory: reading all recipes took too long; "
+            "raise MEALIE_INVENTORY_TIMEOUT_SECONDS and run the sync again"
+        )
+
 
 def _inventory_time_remaining(deadline: float) -> float:
     remaining = deadline - monotonic()
     if remaining <= 0:
-        raise MealieInventoryDeadlineError(
-            "Incomplete Mealie inventory: acquisition deadline exceeded"
-        )
+        raise MealieInventoryDeadlineError()
     return remaining
 
 
