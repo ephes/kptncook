@@ -61,6 +61,38 @@ class SyncWithMealieResult:
     cleanup_warning: str | None = None
 
 
+def _mealie_request_error(
+    exc: httpx.HTTPError, *, action: str, credentials: str
+) -> str:
+    """Describe a failed request and name the setting that usually causes it."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        message = f"{format_request_error(exc)} while {action}"
+        if isinstance(exc, httpx.ConnectError):
+            message += ". Check MEALIE_URL and that Mealie is running."
+        return message
+    message = format_http_status_error(exc.response, action=action)
+    status = exc.response.status_code
+    if status == 401:
+        message += f". Check {credentials}."
+    elif 300 <= status < 400:
+        message += (
+            ". MEALIE_URL redirects; set the final address, "
+            "for example https instead of http."
+        )
+    elif status in (404, 405):
+        message += ". Check that MEALIE_URL ends in /api."
+    return message
+
+
+def describe_inventory_request_error(exc: httpx.HTTPError) -> str:
+    """Text for a request that failed while the sync read Mealie's recipes."""
+    return _mealie_request_error(
+        exc,
+        action="reading the recipes from Mealie",
+        credentials="MEALIE_API_TOKEN",
+    )
+
+
 def get_mealie_client() -> MealieApiClient:
     settings = get_settings()
     client = MealieApiClient(
@@ -76,12 +108,12 @@ def get_mealie_client() -> MealieApiClient:
             return client
     except Exception as exc:
         client.close()
-        if isinstance(exc, httpx.HTTPStatusError):
-            reason = format_http_status_error(
-                exc.response, action="logging in to Mealie"
+        if isinstance(exc, httpx.HTTPError):
+            reason = _mealie_request_error(
+                exc,
+                action="logging in to Mealie",
+                credentials="MEALIE_USERNAME and MEALIE_PASSWORD",
             )
-        elif isinstance(exc, httpx.HTTPError):
-            reason = format_request_error(exc)
         else:
             reason = str(exc)
         raise UserFacingError(f"Could not login to mealie: {reason}") from exc

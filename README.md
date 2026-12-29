@@ -175,7 +175,8 @@ OIDs when both are present.
 Use `kptncook ls --title "chili"` (or `list-recipes --title "chili"`) to search
 the displayed local titles by case-insensitive substring, as shown (control
 characters other than newlines as their visible escapes). Matching rows retain their list indices;
-when nothing matches, the command prints `No matching recipes.`
+when nothing matches, the command prints `No matching recipes.` Without any saved
+recipe, the unfiltered list prints `No saved recipes.`
 
 Local single-recipe exports to Paprika, Tandoor and Markdown accept either the
 stored short UID or OID (including parsed recipe URLs). A missing selector
@@ -1178,8 +1179,8 @@ HTTP, transport and malformed-response failures preserve an existing token and
 report a bounded diagnostic without response payloads.
 
 Configuration is validated lazily. If you run a command before configuring the
-API key, kptncook will scaffold the `.env` file when that command first needs
-settings and then exit; just re-run the command after updating the file. `help`
+API key, kptncook will scaffold the `.env` file with the default API key when that
+command first needs settings and then exit; just re-run the command. `help`
 and other non-config commands do not force `.env` validation up front.
 Invalid settings produce at most 16 field diagnostics with safe error codes and
 format guidance; rejected values, URLs and validator context are never printed.
@@ -1367,9 +1368,13 @@ This error occurs if you accidentally edited the `kptncook` executable file inst
 3. Create the `.env` file: `touch ~/.kptncook/.env`
 4. Add your environment variables to `~/.kptncook/.env`
 
-### "Field required" validation errors
+### "Missing required configuration."
 
-This happens when the required environment variables are not set. Make sure you have created the `.env` file in the correct location (`~/.kptncook/.env`) and added at least the `KPTNCOOK_API_KEY` variable.
+This happens when the `.env` file (`~/.kptncook/.env`) exists but has no `KPTNCOOK_API_KEY`, or when your shell sets that variable to an empty value. Remove the empty variable from your shell; `kptncook setup --no-fetch-access-token` adds the default key to the `.env` file.
+
+### "check that MEALIE_URL ends in /api"
+
+`MEALIE_URL` is the address of Mealie's API, for example `https://mealie.example.com/api`, not of its web page. Use the final address: kptncook does not follow redirects, such as from `http` to `https`.
 
 # Contribute
 

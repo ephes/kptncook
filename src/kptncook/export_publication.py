@@ -18,7 +18,7 @@ from pathvalidate import ValidationError as FilenameValidationError
 from pathvalidate import validate_filename
 
 from kptncook.durability import close_directory_descriptor, fsync_directory
-from kptncook.http_errors import UserFacingError
+from kptncook.http_errors import UserFacingError, format_os_error
 from kptncook.recipe_admission import MAX_RECIPES
 
 logger = logging.getLogger(__name__)
@@ -65,6 +65,14 @@ _DIR_FD_FUNCTIONS = frozenset(
 
 def _dir_fd_operations_supported() -> bool:
     return _DIR_FD_FUNCTIONS <= os.supports_dir_fd
+
+
+class ExportDirectoryError(UserFacingError, OSError):
+    """The export directory refused a new file; stays catchable as ``OSError``."""
+
+    def __init__(self, directory: Path, cause: OSError) -> None:
+        super().__init__(f"Could not write to {directory}: {format_os_error(cause)}")
+        self.errno = cause.errno
 
 
 def _hard_links_unsupported(directory: Path, reason: str) -> UserFacingError:
@@ -228,6 +236,8 @@ class BatchExportError(UserFacingError):
             str(cause)
             if isinstance(cause, UserFacingError)
             and not isinstance(cause, ExportPublicationUncertain)
+            else format_os_error(cause)
+            if isinstance(cause, OSError)
             else type(cause).__name__
         )
         lines = [f"Export stopped at recipe {failed_recipe_id}: {reason}."]
@@ -420,7 +430,11 @@ def move_to_free_target(
         staging_name = None
         try:
             name = f".kptncook-{secrets.token_hex(16)}.tmp"
-            with _open_export_stage(name, directory, directory_fd) as staged:
+            try:
+                stage = _open_export_stage(name, directory, directory_fd)
+            except OSError as exc:
+                raise ExportDirectoryError(directory, exc) from exc
+            with stage as staged:
                 staging_name = name
                 remaining = source_info.st_size
                 while chunk := src.read(min(64 * 1024, remaining + 1)):
@@ -521,7 +535,12 @@ def staging_directory(export_format: str, parent: Path | None = None) -> Iterato
 
     The files are published by then, so an error would misreport the export.
     """
-    scratch = tempfile.TemporaryDirectory(dir=parent, prefix=".kptncook-")
+    try:
+        scratch = tempfile.TemporaryDirectory(dir=parent, prefix=".kptncook-")
+    except OSError as exc:
+        if parent is None:
+            raise
+        raise ExportDirectoryError(parent, exc) from exc
     try:
         yield Path(scratch.name)
     finally:

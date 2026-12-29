@@ -20,6 +20,10 @@ class _TimeoutDefault(Enum):
     UNSPECIFIED = "unspecified"
 
 
+class ApiUrlError(ValueError):
+    """A request or the configured base URL was refused (message without URL)."""
+
+
 class BaseHttpClient:
     def __init__(
         self,
@@ -89,9 +93,10 @@ class BaseHttpClient:
             ) != (base.scheme, base.host, base.port):
                 raise ValueError
         except (httpx.InvalidURL, ValueError):
-            raise ValueError(
+            raise ApiUrlError(
                 "API request must use the configured origin without userinfo. "
-                "The base URL must have no query or fragment."
+                "The base URL must have no query or fragment. "
+                "Check KPTNCOOK_API_URL and MEALIE_URL."
             ) from None
         return str(candidate)
 

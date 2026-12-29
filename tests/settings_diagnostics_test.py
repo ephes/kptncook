@@ -79,6 +79,17 @@ def test_missing_api_key_keeps_setup_guidance(monkeypatch, tmp_path, capsys):
         config.get_settings()
     config.render_settings_error(caught.value)
     output = capsys.readouterr().out
+    # The new file already holds a working key: nothing is left to fill in.
+    assert "with the default KptnCook API key" in output
+    assert "Run the command again" in output
+    assert "Missing" not in output
+    assert "kptncook setup" in output
+
+    (tmp_path / ".env").write_text("KPTNCOOK_API_KEY=\n")
+    with pytest.raises(config.SettingsError) as caught:
+        config.get_settings()
+    config.render_settings_error(caught.value)
+    output = capsys.readouterr().out
     assert "KPTNCOOK_API_KEY=your-api-key-here" in output
     assert "kptncook setup" in output
 

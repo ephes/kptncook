@@ -219,8 +219,9 @@ def test_path_fallback_stages_exclusively(tmp_path, monkeypatch, without_dir_fd)
     staged.write_bytes(b"foreign file")
     monkeypatch.setattr(export_publication.secrets, "token_hex", lambda n: "taken")
 
-    with pytest.raises(FileExistsError):
+    with pytest.raises(OSError, match="File exists") as caught:
         move_to_free_target(source, out, "name", ".zip")
+    assert caught.value.errno == errno.EEXIST
 
     assert list(out.iterdir()) == [staged]
     assert staged.read_bytes() == b"foreign file"

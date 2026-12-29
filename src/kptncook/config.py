@@ -11,7 +11,7 @@ from threading import Lock
 from typing import Any, cast
 
 from pydantic import AnyHttpUrl, DirectoryPath, Field, ValidationError, field_validator
-from pydantic_core import PydanticUndefined
+from pydantic_core import PydanticCustomError, PydanticUndefined
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -41,6 +41,7 @@ _SAFE_VALIDATION_MESSAGES = {
     "finite_number": "Expected a finite number",
     "greater_than": "Number is below the allowed range",
     "less_than_equal": "Number exceeds the allowed range",
+    "home_unavailable": "Could not create or open the directory",
     "ingredient_group_label_conflict": "Conflicting labels for the same ingredient group",
 }
 
@@ -114,10 +115,15 @@ class SettingsError(Exception):
 
 
 def render_settings_error(error: SettingsError) -> None:
-    if "kptncook_api_key" in error.missing_fields:
+    if error.scaffolded:
+        # The template already holds the default API key.
+        print_literal(f"Created {error.env_path} with the default KptnCook API key.")
+        rprint("Run the command again, or use `kptncook setup` for guided setup.")
+        return
+
+    home_unavailable = any("(home_unavailable)" in line for line in error.diagnostics)
+    if "kptncook_api_key" in error.missing_fields and not home_unavailable:
         rprint("[red]Missing required configuration.[/red]")
-        if error.scaffolded:
-            print_literal(f"Created {error.env_path} with a starter template.")
         rprint("Add your KptnCook API key to the .env file or your shell:")
         print_literal(f"  {error.env_path}")
         rprint("  KPTNCOOK_API_KEY=your-api-key-here")
@@ -128,6 +134,8 @@ def render_settings_error(error: SettingsError) -> None:
     rprint("[red]Invalid configuration.[/red]")
     for diagnostic in error.diagnostics:
         print_literal(diagnostic)
+    if error.diagnostics == (ENV_READ_ERROR,):
+        rprint("Check the .env file in KPTNCOOK_HOME (default ~/.kptncook).")
 
 
 class Settings(BaseSettings):
@@ -214,7 +222,12 @@ class Settings(BaseSettings):
     @field_validator("root", mode="before")
     def root_must_exist(cls, path: str | Path | os.PathLike[str]) -> Path:
         path = Path(os.path.expandvars(os.fspath(path))).expanduser()
-        path.mkdir(parents=True, exist_ok=True)
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            raise PydanticCustomError(
+                "home_unavailable", "Could not create or open the directory"
+            ) from None
         return path
 
     @field_validator("kptncook_image_hosts")

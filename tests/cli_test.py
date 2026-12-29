@@ -120,7 +120,7 @@ def test_local_title_filter_matches_displayed_text(minimal, monkeypatch):
     assert empty.output.splitlines() == ["No matching recipes."]
     unfiltered = runner.invoke(cli.app, ["list-recipes"])
     assert unfiltered.exit_code == 0
-    assert unfiltered.output == ""
+    assert unfiltered.output.splitlines() == ["No saved recipes."]
 
 
 def test_search_by_id_share_url_handles_http_error(monkeypatch):

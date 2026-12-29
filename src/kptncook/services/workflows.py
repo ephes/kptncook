@@ -133,9 +133,14 @@ def load_recipe_from_repository_by_oid(oid: str) -> RepositoryRecipesResult:
     return load_repository_recipes(oid=oid)
 
 
+UNPARSABLE_ID_MESSAGE = (
+    "Could not parse id: expected a recipe ID or a KptnCook recipe link."
+)
+
+
 def _parse_cli_recipe_id(text: str) -> RecipeIdentifier | None:
     try:
-        return parse_id(text, strict_share=True)
+        return parse_id(text.strip(), strict_share=True)
     except MalformedRecipeShareError as exc:
         raise UserFacingError(str(exc)) from exc
 
@@ -143,7 +148,7 @@ def _parse_cli_recipe_id(text: str) -> RecipeIdentifier | None:
 def load_recipe_from_repository_by_id(id_: str) -> RepositoryRecipesResult:
     parsed = _parse_cli_recipe_id(id_)
     if parsed is None:
-        raise UserFacingError("Could not parse id")
+        raise UserFacingError(UNPARSABLE_ID_MESSAGE)
     id_type, id_value = parsed
     if id_type == "oid":
         return load_recipe_from_repository_by_oid(id_value)
@@ -168,7 +173,11 @@ def _load_export_recipes(recipe_id: str | None) -> RepositoryRecipesResult:
 
 INVALID_CONFIGURED_TOKEN_MESSAGE = (
     "The configured KPTNCOOK_ACCESS_TOKEN is invalid; "
-    "run kptncook-access-token to replace it."
+    "run `kptncook kptncook-access-token` to replace it."
+)
+EXPIRED_TOKEN_HINT = (
+    "The access token may have expired; "
+    "run `kptncook kptncook-access-token` to get a new one."
 )
 INVALID_LOGIN_RESPONSE_MESSAGE = "Login response did not contain a valid access token."
 KPTNCOOK_CLEANUP_MESSAGE = "KptnCook client cleanup failed."
@@ -210,7 +219,7 @@ def _read_kptncook_client() -> Iterator[KptnCookClient]:
 
 @contextmanager
 def _kptncook_api_errors(
-    action: str, *, unavailable_on_redirect: bool = False
+    action: str, *, unavailable_on_redirect: bool = False, uses_token: bool = False
 ) -> Iterator[None]:
     """Report failed KptnCook requests as short errors without the request URL.
 
@@ -220,13 +229,14 @@ def _kptncook_api_errors(
     try:
         yield
     except httpx.HTTPStatusError as exc:
-        raise UserFacingError(
-            format_http_status_error(
-                exc.response,
-                action=action,
-                unavailable_on_redirect=unavailable_on_redirect,
-            )
-        ) from None
+        message = format_http_status_error(
+            exc.response,
+            action=action,
+            unavailable_on_redirect=unavailable_on_redirect,
+        )
+        if uses_token and exc.response.status_code == 401:
+            message = f"{message}. {EXPIRED_TOKEN_HINT}"
+        raise UserFacingError(message) from None
     except httpx.HTTPError as exc:
         raise UserFacingError(format_request_error(exc)) from None
 
@@ -276,11 +286,14 @@ def _resolve_recipe_summaries(
 
 
 def _fetch_and_resolve_summaries(
-    fetch: Callable[[KptnCookClient], Sequence[object]], *, action: str
+    fetch: Callable[[KptnCookClient], Sequence[object]],
+    *,
+    action: str,
+    uses_token: bool = False,
 ) -> list[RecipeInDb]:
     """Fetch a list of recipe summaries and resolve it into full recipes."""
     with _read_kptncook_client() as client:
-        with _kptncook_api_errors(action):
+        with _kptncook_api_errors(action, uses_token=uses_token):
             try:
                 items = fetch(client)
             except (
@@ -310,7 +323,8 @@ def _require_access_token() -> None:
     settings = get_settings()
     if settings.kptncook_access_token is None:
         raise UserFacingError(
-            f"Please set KPTNCOOK_ACCESS_TOKEN in your environment or {ENV_PATH}"
+            f"Please set KPTNCOOK_ACCESS_TOKEN in your environment or {ENV_PATH}. "
+            "Run `kptncook kptncook-access-token` to fetch and save it."
         )
 
 
@@ -319,7 +333,9 @@ def backup_kptncook_favorites() -> FavoritesBackupResult:
     expected = list_repository_ids()
     client = _kptncook_client()
     try:
-        with _kptncook_api_errors("fetching favorites", unavailable_on_redirect=True):
+        with _kptncook_api_errors(
+            "fetching favorites", unavailable_on_redirect=True, uses_token=True
+        ):
             try:
                 favorites = client.list_favorites()
             except ValueError as exc:
@@ -405,7 +421,7 @@ def list_popular_ingredients() -> list[dict[str, object]]:
     _require_access_token()
     with (
         _read_kptncook_client() as client,
-        _kptncook_api_errors("fetching popular ingredients"),
+        _kptncook_api_errors("fetching popular ingredients", uses_token=True),
     ):
         try:
             return client.list_popular_ingredients()
@@ -420,6 +436,7 @@ def get_recipes_with_ingredients(ingredient_ids: list[str]) -> list[RecipeInDb]:
             ingredient_ids=ingredient_ids
         ),
         action="fetching recipes with ingredients",
+        uses_token=True,
     )
 
 
@@ -474,6 +491,7 @@ def delete_repository_recipes(
 
 
 def search_recipe_by_id(id_: str) -> SearchResult:
+    id_ = id_.strip()
     parsed = _parse_cli_recipe_id(id_)
     expected = list_repository_ids()
     if id_.startswith("https://share.kptncook.com/"):
@@ -513,7 +531,7 @@ def search_recipe_by_id(id_: str) -> SearchResult:
             ) from exc
 
     if parsed is None:
-        raise UserFacingError("Could not parse id")
+        raise UserFacingError(UNPARSABLE_ID_MESSAGE)
 
     id_type, id_value = parsed
     client = _kptncook_client()

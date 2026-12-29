@@ -13,7 +13,12 @@ from typer.main import get_command
 from kptncook.api import ResponseShapeError
 from kptncook.config import SettingsError, get_settings, render_settings_error
 from kptncook.env import ENV_PATH, ConfigurationPublishedError, upsert_env_value
-from kptncook.http_errors import format_http_status_error, format_request_error
+from kptncook.http_client import ApiUrlError
+from kptncook.http_errors import (
+    format_http_status_error,
+    format_os_error,
+    format_request_error,
+)
 from kptncook.markdown_exporter import DEFAULT_SERVINGS as DEFAULT_MARKDOWN_SERVINGS
 from kptncook.models import localized_fallback
 from kptncook.repositories import RecipeInDb
@@ -28,6 +33,8 @@ from kptncook.services.discovery import (
 )
 from kptncook.services.mealie_sync import (
     MealieSyncProgress,
+    SyncWithMealieResult,
+    describe_inventory_request_error,
     sync_with_mealie_result as sync_with_mealie_workflow,
 )
 from kptncook.services.repository import (
@@ -83,7 +90,7 @@ def _run_or_exit(func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         sys.exit(1)
     except ConfigurationPublishedError as exc:
         _exit_with_error(str(exc))
-    except (UserFacingError, ResponseShapeError) as exc:
+    except (UserFacingError, ResponseShapeError, ApiUrlError) as exc:
         _exit_with_error(str(exc))
     except httpx.HTTPStatusError as exc:
         # Last line of defense: httpx names the request URL (with the kptnkey)
@@ -93,6 +100,9 @@ def _run_or_exit(func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         )
     except httpx.HTTPError as exc:
         _exit_with_error(format_request_error(exc))
+    except OSError as exc:
+        where = f": {exc.filename}" if isinstance(exc.filename, str) else ""
+        _exit_with_error(f"File error: {format_os_error(exc)}{where}")
 
 
 def _print_repository_warnings(invalid_entries: list[InvalidStoredRecipe]) -> None:
@@ -145,7 +155,7 @@ def help_command(
     root_command = get_command(app)
     # Use the command's own context class and duck-type the group: newer Typer
     # releases ship their own Click, whose classes differ from ``click``'s.
-    root_ctx = root_command.context_class(root_command)
+    root_ctx = root_command.context_class(root_command, info_name="kptncook")
     commands = getattr(root_command, "commands", None)
     if not isinstance(commands, dict):
         typer.echo(root_command.get_help(root_ctx))
@@ -185,9 +195,7 @@ def list_kptncook_today():
     """
     List all recipes for today from the kptncook site.
     """
-    recipes = _run_or_exit(get_today_recipes)
-    for recipe in recipes:
-        pprint(recipe)
+    _show_or_save_recipes(get_today_recipes, save=False)
 
 
 @app.command(name="save-todays-recipes")
@@ -237,13 +245,22 @@ def list_kptncook_dailies(
     )
 
 
+def _sync_with_mealie() -> SyncWithMealieResult:
+    # Only the inventory read lets request errors through. Library callers get the
+    # original exception; the CLI names the setting to check.
+    try:
+        return sync_with_mealie_workflow()
+    except httpx.HTTPError as exc:
+        raise UserFacingError(describe_inventory_request_error(exc)) from exc
+
+
 @app.command(name="sync-with-mealie")
 def sync_with_mealie() -> None:
     """
     Sync locally saved recipes with mealie.
     """
     try:
-        result = _run_or_exit(sync_with_mealie_workflow)
+        result = _run_or_exit(_sync_with_mealie)
     except KeyboardInterrupt as exc:
         progress = getattr(exc, "mealie_sync_progress", None)
         if isinstance(progress, MealieSyncProgress):
@@ -335,8 +352,12 @@ def list_recipes(title: TitleFilter = None) -> None:
             continue
         print_literal(f"{num} {displayed_title} {recipe.id.oid}")
         matched = True
-    if query is not None and not matched:
+    if matched:
+        return
+    if query is not None:
         rprint("No matching recipes.")
+    elif not result.invalid_entries:
+        rprint("No saved recipes.")
 
 
 @app.command(name="ls")
@@ -565,7 +586,11 @@ def delete_recipes(
 
 
 @app.command(name="search-by-id")
-def search_kptncook_recipe_by_id(id_: str):
+def search_kptncook_recipe_by_id(
+    id_: Annotated[
+        str, typer.Argument(metavar="ID", help="Recipe ID or KptnCook recipe link.")
+    ],
+):
     """
     Search for a recipe by id in kptncook api and add it to the local repository.
     """
@@ -579,6 +604,13 @@ def search_kptncook_recipe_by_id(id_: str):
 
 
 OptionalId = Optional[str]
+ExportId = Annotated[
+    OptionalId,
+    typer.Argument(
+        metavar="[ID]",
+        help="ID or link of one saved recipe. Omit it to export all saved recipes.",
+    ),
+]
 
 
 def _print_nothing_to_export(kind: str = "") -> None:
@@ -587,7 +619,7 @@ def _print_nothing_to_export(kind: str = "") -> None:
 
 @app.command(name="export-recipes-to-paprika")
 def export_recipes_to_paprika(
-    _id: Annotated[OptionalId, typer.Argument()] = None,
+    _id: ExportId = None,
     # Annotated keeps the Python default False: this function is re-exported
     # from kptncook, and a typer.Option default object would be truthy there.
     full_size_photos: Annotated[
@@ -661,7 +693,7 @@ def export_recipes_to_paprika(
 
 @app.command(name="export-recipes-to-tandoor")
 def export_recipes_to_tandoor(
-    _id: Annotated[OptionalId, typer.Argument()] = None,
+    _id: ExportId = None,
     no_images: Annotated[
         bool,
         typer.Option(
@@ -687,7 +719,7 @@ def export_recipes_to_tandoor(
 
 @app.command(name="export-recipes-to-markdown")
 def export_recipes_to_markdown(
-    _id: Annotated[OptionalId, typer.Argument()] = None,
+    _id: ExportId = None,
     servings: Annotated[
         int,
         typer.Option(

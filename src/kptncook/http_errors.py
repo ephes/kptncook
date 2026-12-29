@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import httpx
 
 from .control_json import decode_control_json
@@ -23,6 +25,11 @@ PUBLIC_ERROR_MESSAGES = frozenset(
 
 class UserFacingError(Exception):
     """Raised when a service wants the CLI to print a user-facing message."""
+
+
+def format_os_error(exc: OSError) -> str:
+    """The system's reason for a file error, without paths or custom texts."""
+    return os.strerror(exc.errno) if exc.errno else type(exc).__name__
 
 
 def _json_body(response: httpx.Response) -> object | None:

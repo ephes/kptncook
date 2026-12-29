@@ -191,7 +191,9 @@ class MealieApiClient(BaseHttpClient):
         try:
             payload = decode_control_json(r)
         except ValueError:
-            raise ValueError("Invalid Mealie login response") from None
+            raise ValueError(
+                "Invalid Mealie login response; check that MEALIE_URL ends in /api"
+            ) from None
         token = payload.get("access_token") if isinstance(payload, dict) else None
         try:
             return validate_token(token)
@@ -305,7 +307,8 @@ class MealieApiClient(BaseHttpClient):
             return decode_control_json(body), len(body)
         except ValueError:
             raise MealieInventoryError(
-                "Invalid Mealie inventory: expected JSON"
+                "Invalid Mealie inventory: expected JSON; "
+                "check that MEALIE_URL ends in /api"
             ) from None
 
     @staticmethod

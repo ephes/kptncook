@@ -70,6 +70,25 @@ Unreleased
   units if it does not have them yet; recipes that were already imported do not
   change.
 
+- The first command after installation says that the new `.env` already holds the
+  default API key and only asks to run the command again. Before, it asked for a
+  key although none was missing.
+- `list-recipes`, `ls` and `kptncook-today` say so when there are no recipes.
+  Before, they printed nothing.
+- Failed Mealie syncs name the setting to check: `MEALIE_URL` when it lacks `/api`,
+  redirects or cannot be reached, otherwise the token, or the user name and
+  password. Before, a wrong token ended as "HTTP 401 while contacting the server".
+- When KptnCook refuses the access token, `backup-favorites`,
+  `ingredients-popular` and `recipes-with-ingredients` say how to get a new one.
+  A missing token gives the same advice.
+- An export folder without write access, a full disk, a `KPTNCOOK_HOME` that
+  cannot be created and an API URL with a query, fragment or user name end in a
+  short error instead of a traceback.
+- `search-by-id` and the single-recipe exports accept IDs and links with spaces
+  around them.
+- The help of `search-by-id` and the exports explains the ID argument, and
+  `kptncook help` shows the complete command name.
+
 ### Dependencies
 - kptncook no longer installs `feedparser` and `jinja2`, which it did not use.
 
